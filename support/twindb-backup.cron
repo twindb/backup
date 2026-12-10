@@ -1,5 +1,7 @@
-@hourly  root /opt/twindb-backup/bin/twindb-backup backup hourly
-@daily   root /opt/twindb-backup/bin/twindb-backup backup daily
-@weekly  root /opt/twindb-backup/bin/twindb-backup backup weekly
-@monthly root /opt/twindb-backup/bin/twindb-backup backup monthly
-@yearly  root /opt/twindb-backup/bin/twindb-backup backup yearly
+# The tool is in the uv virtual environment, or in /usr/bin after "make install".
+PATH=/opt/twindb-backup/bin:/usr/local/bin:/usr/bin:/bin
+@hourly  root twindb-backup backup hourly
+@daily   root twindb-backup backup daily
+@weekly  root twindb-backup backup weekly
+@monthly root twindb-backup backup monthly
+@yearly  root twindb-backup backup yearly

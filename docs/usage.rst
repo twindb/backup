@@ -160,10 +160,12 @@ probably want to copy binlogs more often than the incremental backup runs.
 It's not feasible to run incremental backup let's say every five minutes.
 
 To keep `Recovery Point Objective`_ minimal it is recommended take incremental copies every hour
-and additionally copy binlogs every five minutes. The cron configuration should look like this:
+and additionally copy binlogs every five minutes. The cron configuration should look like this.
+Its ``PATH`` line lets cron find the tool in the virtual environment from :ref:`installation`.
 
 .. code-block:: console
 
+    PATH=/opt/twindb-backup/bin:/usr/local/bin:/usr/bin:/bin
     */5      root twindb-backup backup --binlogs-only hourly
     @hourly  root twindb-backup backup hourly
     @daily   root twindb-backup backup daily
@@ -246,13 +248,14 @@ For comprehensive monitoring **TwinDB Backup** exports backup and restore metric
 Email notification
 ------------------
 
-The ``twindb-backup`` package installs a cron job.
-If a backup job fails it will send standard error output to an email from the ``$MAILTO`` environment variable.
-It can be defined in the cron configuration file ``/etc/cron.d/twindb-backup``.
+The backup jobs run from the cron configuration ``/etc/cron.d/twindb-backup``, installed as :ref:`installation` describes.
+If a backup job fails, cron sends its standard error output to the email address in ``MAILTO``.
+Define it in the same file.
 
 .. code-block:: console
 
     MAILTO = alerts@yourdomain.com
+    PATH=/opt/twindb-backup/bin:/usr/local/bin:/usr/bin:/bin
     @hourly  root twindb-backup backup hourly
     @daily   root twindb-backup backup daily
     @weekly  root twindb-backup backup weekly
