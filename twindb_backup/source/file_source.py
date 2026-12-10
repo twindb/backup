@@ -4,10 +4,10 @@ Module defines File source class for backing up local directories.
 """
 import shlex
 from contextlib import contextmanager
-from subprocess import PIPE, Popen
 
 from twindb_backup import LOG, get_files_to_delete
 from twindb_backup.source.base_source import BaseSource
+from twindb_backup.util import StreamedProcess
 
 
 class FileSource(BaseSource):
@@ -53,13 +53,11 @@ class FileSource(BaseSource):
         cmd.append(self.path)
         try:
             LOG.debug("Running %s", " ".join(cmd))
-            proc = Popen(cmd, stderr=PIPE, stdout=PIPE)
+            with StreamedProcess(cmd) as proc:
+                yield proc.stdout
 
-            yield proc.stdout
-
-            _, cerr = proc.communicate()
             if proc.returncode:
-                LOG.error("Failed to read from %s: %s", self.path, cerr)
+                LOG.error("Failed to read from %s: %s", self.path, proc.stderr)
                 exit(1)
             else:
                 LOG.debug("Successfully streamed %s", self.path)
