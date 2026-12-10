@@ -5,11 +5,11 @@ Module defines MySQL binlog source class for backing them up.
 import struct
 from contextlib import contextmanager
 from os import path as osp
-from subprocess import PIPE, Popen
 
 from twindb_backup import LOG
 from twindb_backup.source.base_source import BaseSource
 from twindb_backup.source.exceptions import BinlogSourceError
+from twindb_backup.util import StreamedProcess
 
 
 class BinlogV4Event(object):  # pylint: disable=too-few-public-methods
@@ -153,13 +153,11 @@ class BinlogSource(BaseSource):
         try:
             LOG.debug("Running %s", " ".join(cmd))
 
-            proc = Popen(cmd, stderr=PIPE, stdout=PIPE)
+            with StreamedProcess(cmd) as proc:
+                yield proc.stdout
 
-            yield proc.stdout
-
-            _, cerr = proc.communicate()
             if proc.returncode:
-                LOG.error("Failed to read from %s: %s", log_bin_file, cerr)
+                LOG.error("Failed to read from %s: %s", log_bin_file, proc.stderr)
                 exit(1)
             else:
                 LOG.debug("Successfully streamed %s", log_bin_file)

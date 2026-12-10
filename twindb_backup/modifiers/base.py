@@ -3,10 +3,10 @@
 Module defines Modifier() base class and its errors.
 """
 from contextlib import contextmanager
-from subprocess import PIPE, Popen
 
 from twindb_backup import LOG
 from twindb_backup.modifiers.exceptions import ModifierException
+from twindb_backup.util import StreamedProcess
 
 
 class Modifier(object):
@@ -39,9 +39,8 @@ class Modifier(object):
         """
         with self._input as input_stream:
             LOG.debug("Running %s", " ".join(self._modifier_cmd))
-            proc = Popen(self._modifier_cmd, stdin=input_stream, stdout=PIPE, stderr=PIPE)
-            yield proc.stdout
-            proc.communicate()
+            with StreamedProcess(self._modifier_cmd, stdin=input_stream) as proc:
+                yield proc.stdout
 
     @contextmanager
     def revert_stream(self):
@@ -54,19 +53,13 @@ class Modifier(object):
         """
         with self._input as input_stream:
             LOG.debug("Running %s", " ".join(self._unmodifier_cmd))
-            proc = Popen(
-                self._unmodifier_cmd,
-                stdin=input_stream,
-                stdout=PIPE,
-                stderr=PIPE,
-            )
-            yield proc.stdout
+            with StreamedProcess(self._unmodifier_cmd, stdin=input_stream) as proc:
+                yield proc.stdout
 
-            _, cerr = proc.communicate()
             if proc.returncode:
                 msg = "%s exited with non-zero code." % " ".join(self._unmodifier_cmd)
                 LOG.error(msg)
-                LOG.error(cerr)
+                LOG.error(proc.stderr)
                 raise ModifierException(msg)
 
     def callback(self, **kwargs):

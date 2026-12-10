@@ -11,20 +11,11 @@ do
     wait_time=$((wait_time * 2))
 done
 
-apt-get -qqq -y install apt-utils
+apt-get -qqq -y install apt-utils ca-certificates curl
 
-TB_VERSION=$(PYTHONPATH=/twindb-backup python -c "from twindb_backup import __version__; print(__version__)")
-
-package="/twindb-backup/omnibus/pkg/twindb-backup_${TB_VERSION}-1_amd64.deb"
-
-apt -y install "$package"
+bash /twindb-backup/support/bootstrap/install_twindb_backup.sh
 
 rm -rf /var/lib/mysql
 mkdir /var/lib/mysql
 
 chmod 644 /etc/mysql/mysql.conf.d/mysqld.cnf
-
-set +u
-if ! test -z "${DEV}"; then
-    /bin/cp -R /twindb-backup/twindb_backup /opt/twindb-backup/embedded/lib/python3.9/site-packages
-fi

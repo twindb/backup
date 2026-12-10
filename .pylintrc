@@ -23,7 +23,9 @@ persistent=yes
 load-plugins=
 
 # Use multiple processes to speed up Pylint.
-jobs=4
+# One process: with more, pylint pickles itself with dill, which can't
+# pickle Python 3.15 code objects.
+jobs=1
 
 # Allow loading of arbitrary C extensions. Extensions are imported into the
 # active Python interpreter and may run arbitrary code.
@@ -343,6 +345,9 @@ exclude-protected=_asdict,_fields,_replace,_source,_make
 # Maximum number of arguments for function / method
 max-args=6
 
+# Maximum number of positional arguments for function / method
+max-positional-arguments=6
+
 # Argument names that match this expression will be ignored. Default to name
 # with leading underscore
 ignored-argument-names=_.*
@@ -409,4 +414,4 @@ analyse-fallback-blocks=no
 
 # Exceptions that will emit a warning when being caught. Defaults to
 # "Exception"
-overgeneral-exceptions=Exception
+overgeneral-exceptions=builtins.Exception

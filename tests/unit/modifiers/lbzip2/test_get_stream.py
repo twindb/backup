@@ -5,7 +5,7 @@ import mock
 from twindb_backup.modifiers import Lbzip2
 
 
-@mock.patch("twindb_backup.modifiers.base.Popen")
+@mock.patch("twindb_backup.util.Popen")
 def test_get_stream(mock_popen):
     mock_stream = mock.Mock()
 
@@ -21,5 +21,5 @@ def test_get_stream(mock_popen):
             ["lbzip2", "-3", "-n", "123", "-c", "-"],
             stdin=None,
             stdout=PIPE,
-            stderr=PIPE,
+            stderr=mock.ANY,
         )

@@ -1,5 +1,7 @@
 """Tests that cover the FileSource().get_stream() method."""
 
+from subprocess import PIPE  # nosec B404 - only the PIPE constant, for an assertion
+
 import mock
 import pytest
 
@@ -17,7 +19,7 @@ from twindb_backup.source.file_source import FileSource
         ),
     ],
 )
-@mock.patch("twindb_backup.source.file_source.Popen")
+@mock.patch("twindb_backup.util.Popen")
 def test_get_stream(mock_popen, tar_options, expected_command):
     """Make sure tar command is built properly."""
     mock_proc = mock.Mock()
@@ -30,4 +32,4 @@ def test_get_stream(mock_popen, tar_options, expected_command):
     with src.get_stream():
         pass
 
-    mock_popen.assert_called_once_with(expected_command, stderr=-1, stdout=-1)
+    mock_popen.assert_called_once_with(expected_command, stdin=None, stdout=PIPE, stderr=mock.ANY)

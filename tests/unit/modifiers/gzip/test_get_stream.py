@@ -5,7 +5,7 @@ import mock
 from twindb_backup.modifiers import Gzip
 
 
-@mock.patch("twindb_backup.modifiers.base.Popen")
+@mock.patch("twindb_backup.util.Popen")
 def test_get_stream(mock_popen):
     mock_stream = mock.Mock()
 
@@ -17,4 +17,4 @@ def test_get_stream(mock_popen):
 
     m = Gzip(mock_stream, level=3)
     with m.get_stream():
-        mock_popen.assert_called_once_with(["gzip", "-3", "-c", "-"], stdin=None, stdout=PIPE, stderr=PIPE)
+        mock_popen.assert_called_once_with(["gzip", "-3", "-c", "-"], stdin=None, stdout=PIPE, stderr=mock.ANY)

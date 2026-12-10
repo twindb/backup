@@ -7,6 +7,7 @@ import multiprocessing
 import os
 import shutil
 import sys
+import tempfile
 from contextlib import contextmanager
 from subprocess import PIPE, Popen
 
@@ -69,6 +70,82 @@ def empty_dir(path):
             shutil.rmtree(file_path)
 
 
+class StreamedProcess:
+    """
+    Run a command whose standard output the caller reads as a stream.
+
+    Use it as a context manager. In the ``with`` block, ``stdout`` is a pipe
+    with the command's standard output. When the block ends, the rest of
+    ``stdout`` is read and discarded unless the caller closed it, the command
+    is waited for, and ``returncode`` and ``stderr`` are set.
+
+    The command's standard error goes to an anonymous temporary file, not
+    to a pipe. A caller usually reads ``stdout`` to its end before it looks
+    at stderr. A command that writes more to a stderr pipe than the pipe
+    holds (64 KiB on Linux) would block on that write and stop producing
+    stdout, and the caller would wait for stdout forever. A file doesn't
+    fill up. tar, for one, prints a warning for every file it can't read.
+
+    The file has no name on disk, so nothing is left behind whether the
+    command succeeds, fails or is killed. It is closed when the ``with``
+    block ends. ``stderr`` holds all of it, as ``Popen.communicate()``
+    would have returned it.
+
+    :param command: Command to run.
+    :type command: list
+    :param stdin: The command's standard input, as ``subprocess.Popen`` takes it.
+    :raise OSError: if the command can't be started.
+
+    Example::
+
+        with StreamedProcess(["tar", "cf", "-", path]) as tar:
+            save(tar.stdout)
+        if tar.returncode:
+            LOG.error("tar failed: %s", tar.stderr)
+    """
+
+    def __init__(self, command, stdin=None):
+        """Prepare to run ``command``; it starts when the ``with`` block is entered."""
+        self._command = command
+        self._stdin = stdin
+        self._proc = None
+        self._stderr_file = None
+        self.returncode = None
+        self.stderr = None
+
+    @property
+    def stdout(self):
+        """The command's standard output: a pipe to read in the ``with`` block."""
+        return self._proc.stdout
+
+    def __enter__(self):
+        """Start the command."""
+        self._stderr_file = tempfile.TemporaryFile()
+        try:
+            # The command comes from the configuration or the code, never from a shell string.
+            self._proc = Popen(self._command, stdin=self._stdin, stdout=PIPE, stderr=self._stderr_file)  # nosec B603
+        except BaseException:
+            self._stderr_file.close()
+            raise
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        """Wait for the command and read its stderr, unless the block raised."""
+        try:
+            if exc_type is None:
+                if self._proc.stdout.closed:
+                    # The caller closed the stream: nothing is left to read.
+                    # communicate() would read it anyway, with only one pipe.
+                    self._proc.wait()
+                else:
+                    self._proc.communicate()
+                self.returncode = self._proc.returncode
+                self._stderr_file.seek(0)
+                self.stderr = self._stderr_file.read()
+        finally:
+            self._stderr_file.close()
+
+
 @contextmanager
 def run_command(command, ok_non_zero=False):
     """
@@ -82,11 +159,8 @@ def run_command(command, ok_non_zero=False):
     """
     try:
         LOG.debug("Running %s", " ".join(command))
-        proc = Popen(command, stderr=PIPE, stdout=PIPE)
-
-        yield proc.stdout
-
-        _, cerr = proc.communicate()
+        with StreamedProcess(command) as proc:
+            yield proc.stdout
 
         if proc.returncode and not ok_non_zero:
             LOG.error(
@@ -94,7 +168,7 @@ def run_command(command, ok_non_zero=False):
                 " ".join(command),
                 proc.returncode,
             )
-            LOG.error(cerr)
+            LOG.error(proc.stderr)
             sys.exit(1)
         else:
             LOG.debug("Exited with zero code")

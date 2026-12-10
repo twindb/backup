@@ -1,18 +1,17 @@
 #@IgnoreInspection BashAddShebang
 azure-storage-blob ~= 12.19
 black ~= 24.3
-Sphinx ~= 4.5
+Sphinx ~= 9.2
 bumpversion ~= 0.6
-docker ~= 5.0
+docker ~= 7.1
 isort ~= 5.10
-mock ~= 4.0
+mock ~= 5.2
 moto ~= 4.1
 pycodestyle ~= 2.3
-pylint ~= 2.13
+pylint ~= 4.2
 pytest ~= 7.1
 pytest-cov ~= 3.0
 pytest-timeout ~= 2.1
 python-magic == 0.4.18
-requests < 2.32.0  # See https://github.com/docker/docker-py/issues/3256
 runlike ~= 1.4
 yamllint ~= 1.23
