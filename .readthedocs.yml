@@ -4,7 +4,7 @@
 # See https://docs.readthedocs.io/en/stable/config-file/v2.html for details
 
 # Build the docs on the newest Python that Read the Docs offers.
-# CI and the packages use Python 3.15, which Read the Docs doesn't offer yet.
+# CI and the documented install use Python 3.15, which Read the Docs doesn't offer yet.
 build:
     os: "ubuntu-24.04"
     tools:
