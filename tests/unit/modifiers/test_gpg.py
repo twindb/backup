@@ -26,7 +26,7 @@ def test_gpg_raises_exception_if_no_keyring(input_file, tmpdir):
             Gpg(stream, "foo@bar", str(keyring_file))
 
 
-@mock.patch("twindb_backup.modifiers.base.Popen")
+@mock.patch("twindb_backup.util.Popen")
 def test_get_stream(mock_popen, input_file, keyring_file):
 
     recipient = "a@a.com"
@@ -47,10 +47,10 @@ def test_get_stream(mock_popen, input_file, keyring_file):
                 "--yes",
                 "--batch",
             ]
-            mock_popen.assert_called_once_with(expected_cmd, stdin=gpg.input, stdout=PIPE, stderr=PIPE)
+            mock_popen.assert_called_once_with(expected_cmd, stdin=gpg.input, stdout=PIPE, stderr=mock.ANY)
 
 
-@mock.patch("twindb_backup.modifiers.base.Popen")
+@mock.patch("twindb_backup.util.Popen")
 def test_revert_stream(mock_popen, input_file, keyring_file, secret_keyring_file):
 
     recipient = "a@a.com"
@@ -84,4 +84,4 @@ def test_revert_stream(mock_popen, input_file, keyring_file, secret_keyring_file
                 "--yes",
                 "--batch",
             ]
-            mock_popen.assert_called_once_with(expected_cmd, stdin=gpg.input, stdout=PIPE, stderr=PIPE)
+            mock_popen.assert_called_once_with(expected_cmd, stdin=gpg.input, stdout=PIPE, stderr=mock.ANY)
