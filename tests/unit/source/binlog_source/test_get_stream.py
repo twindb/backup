@@ -42,6 +42,4 @@ def test_get_stream_cat_fails_with_a_lot_of_stderr(stderr_flood, run_bounded):
             run_bounded(lambda: read_stream(src), cat)
 
     assert exc_info.value.code == 1
-    mock_log.error.assert_called_once_with(
-        "Failed to read from %s: %s", "/var/lib/mysql/mysql-bin.000001", cat.stderr
-    )
+    mock_log.error.assert_called_once_with("Failed to read from %s: %s", "/var/lib/mysql/mysql-bin.000001", cat.stderr)
