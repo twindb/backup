@@ -101,16 +101,18 @@ Other features:
 - Separate retention policy for remote and local backup copies
 - Email notifications
 - Datadog/StatsD integration
-- cron configuration comes with a package
+- A cron configuration to run the backups, in ``support/twindb-backup.cron``
 
 
 How do I get set up?
 --------------------
 
-**TwinDB Backup** can be installed from a DEB/RPM package.
+**TwinDB Backup** runs from a Python virtual environment, on Python 3.15.
+`uv <https://docs.astral.sh/uv/>`_ installs that Python for you,
+so the system's own Python doesn't matter.
 
-Installing TwinDB Backup on Ubuntu
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Installing TwinDB Backup
+~~~~~~~~~~~~~~~~~~~~~~~~
 
 Install appropriate Percona XtraBackup version (2.4 for MySQL 5.6, 5.7 or 8.0 for MySQL 8.0).
 
@@ -121,46 +123,34 @@ Install appropriate Percona XtraBackup version (2.4 for MySQL 5.6, 5.7 or 8.0 fo
     # Install XtraBackup
     apt install ./percona-xtrabackup-24_2.4.26-1.focal_amd64.deb
 
-Install TwinDB Backup.
+Install `uv <https://docs.astral.sh/uv/getting-started/installation/>`_,
+then install TwinDB Backup in a virtual environment in ``/opt/twindb-backup``, as root.
+Replace ``<tag>`` with the release to install, from `Releases <https://github.com/twindb/backup/releases>`_.
+Releases up to 3.3.0 shipped as DEB/RPM packages instead and don't install this way.
 
 .. code-block:: console
 
-    # Download the package
-    wget https://twindb-release.s3.amazonaws.com/twindb-backup/3.3.0/focal/twindb-backup_3.3.0-1_amd64.deb
-    # Install TwinDB Backup
-    apt install ./twindb-backup_3.3.0-1_amd64.deb
+    # Create the virtual environment with Python 3.15
+    uv venv --python 3.15 /opt/twindb-backup
+    # Install TwinDB Backup in it
+    uv pip install --python /opt/twindb-backup/bin/python "git+https://github.com/twindb/backup@<tag>"
+
+The tool is ``/opt/twindb-backup/bin/twindb-backup``.
+Install the configuration file and the cron configuration:
+
+.. code-block:: console
+
+    install -d -m 700 /etc/twindb
+    curl -fsSL -o /etc/twindb/twindb-backup.cfg \
+        https://raw.githubusercontent.com/twindb/backup/<tag>/support/twindb-backup.cfg
+    chmod 600 /etc/twindb/twindb-backup.cfg
+    curl -fsSL -o /etc/cron.d/twindb-backup \
+        https://raw.githubusercontent.com/twindb/backup/<tag>/support/twindb-backup.cron
 
 Configuring TwinDB Backup
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 TwinDB Backup is configured in ``/etc/twindb/twindb-backup.cfg``. See :ref:`usage` for details.
-
-How to build TwinDB Backup manually
------------------------------------
-
-The TwinDB Backup package can build on a machine with Docker service.
-``make package`` will build the package for the operating system defined in the ``OS_VERSION`` environment variable.
-Possible ``OS_VERSION`` values:
-
- * jammy
- * focal
- * 7 (for CentOS 7)
- * 8 (for CentOS 8)
-
-.. code-block:: console
-
-    # export OS_VERSION=focal
-    # make package
-
-The package file will be generated in ``omnibus/pkg/``:
-
-.. code-block:: console
-
-    $ ls omnibus/pkg/*.deb
-    omnibus/pkg/twindb-backup_3.3.0-1_amd64.deb
-
-Once the package is built you can install it with rpm/dpkg or upload it to your repository
-and install it with apt or yum.
 
 Configuration
 -------------

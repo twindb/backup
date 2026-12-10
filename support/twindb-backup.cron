@@ -1,5 +1,5 @@
-@hourly  root twindb-backup backup hourly
-@daily   root twindb-backup backup daily
-@weekly  root twindb-backup backup weekly
-@monthly root twindb-backup backup monthly
-@yearly  root twindb-backup backup yearly
+@hourly  root /opt/twindb-backup/bin/twindb-backup backup hourly
+@daily   root /opt/twindb-backup/bin/twindb-backup backup daily
+@weekly  root /opt/twindb-backup/bin/twindb-backup backup weekly
+@monthly root /opt/twindb-backup/bin/twindb-backup backup monthly
+@yearly  root /opt/twindb-backup/bin/twindb-backup backup yearly

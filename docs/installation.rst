@@ -4,53 +4,38 @@
 Installation
 ============
 
-Supported versions:
+**TwinDB Backup** runs from a Python virtual environment, on Python 3.15,
+on any Linux that `uv <https://docs.astral.sh/uv/>`_ supports.
+uv installs that Python for you, so the system's own Python doesn't matter.
 
- * Ubuntu jammy, focal
- * CentOS 7
+Releases up to 3.3.0 shipped as DEB/RPM packages for Ubuntu and CentOS instead,
+from the `Releases <https://github.com/twindb/backup/releases>`_.
 
-**TwinDB Backup** can be installed from a DEB package.
-The packages are available in the `Releases <https://github.com/twindb/backup/releases>`_.
-
-How to build TwinDB Backup manually
------------------------------------
-
-The TwinDB Backup package can build on a machine with Docker service.
-
-``make package`` will build the package for the operating system defined in the ``OS_VERSION`` environment variable.
-Possible ``OS_VERSION`` values:
-
- * jammy
- * focal
- * 7 (for CentOS 7)
+Install `uv <https://docs.astral.sh/uv/getting-started/installation/>`_,
+then install TwinDB Backup in a virtual environment in ``/opt/twindb-backup``, as root.
+Replace ``<tag>`` with the release to install.
 
 .. code-block:: console
 
-    # export OS_VERSION=jammy
-    # make package
+    # Create the virtual environment with Python 3.15
+    uv venv --python 3.15 /opt/twindb-backup
+    # Install TwinDB Backup in it
+    uv pip install --python /opt/twindb-backup/bin/python "git+https://github.com/twindb/backup@<tag>"
 
-.. note:: The build process requires a lot of available memory.
-    If you see error ``g++: internal compiler error: Killed (program cc1plus)``,
-    run ``make package`` on a bigger machine.
+The tool is ``/opt/twindb-backup/bin/twindb-backup``.
 
-The package file will be generated in ``omnibus/pkg/``:
+Install the configuration file in ``/etc/twindb/twindb-backup.cfg``
+and the cron configuration in ``/etc/cron.d/twindb-backup``:
 
 .. code-block:: console
 
-    $ ls omnibus/pkg/*.deb
-    omnibus/pkg/twindb-backup_3.3.0-1_amd64.deb
+    install -d -m 700 /etc/twindb
+    curl -fsSL -o /etc/twindb/twindb-backup.cfg \
+        https://raw.githubusercontent.com/twindb/backup/<tag>/support/twindb-backup.cfg
+    chmod 600 /etc/twindb/twindb-backup.cfg
+    curl -fsSL -o /etc/cron.d/twindb-backup \
+        https://raw.githubusercontent.com/twindb/backup/<tag>/support/twindb-backup.cron
 
-Once the package is built you can install it with rpm/dpkg or upload it to your repository
-and install it with apt or yum.
-
-The package bundles TwinDB itself, Python, and dependencies. The installed package requires about 800MB of disk space.
-Make sure you have enough in ``/opt/``.
-
-Up to versiom 2.20.2 TwinDB Backup bunded Percona XtraBackup.
-In upcoming releases XtraBackup needs to be installed separately.
-
-Besides the TwinDB Backup software the package installs also the config file
-in ``/etc/twindb/twindb-backup.cfg`` and a cron configuration in
-``/etc/cron.d/twindb-backup``.
+Percona XtraBackup isn't bundled; install it separately for MySQL backups.
 
 For configuration see :ref:`usage`.
