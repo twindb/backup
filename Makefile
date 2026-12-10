@@ -27,18 +27,12 @@ PYTHON := python
 PYTHON_LIB := $(shell $(PYTHON) -c "import sys, sysconfig; sys.stdout.write(sysconfig.get_paths()['purelib'])" )
 
 
-PLATFORM ?= ubuntu
-OS_VERSION ?= jammy
-
 pwd := $(shell pwd)
 build_dir = ${pwd}/build
 top_dir = ${build_dir}/rpmbuild
 version = $(shell python -c 'from twindb_backup import __version__; print(__version__)')
 PY_MAJOR = $(shell python -c 'import sys; print("%d.%d" % sys.version_info[:2])')
 LOG_LEVEL := info
-OMNIBUS_BRANCH := $(shell if test -z "${OMNIBUS_BRANCH}"; then echo "master"; else echo ${OMNIBUS_BRANCH}; fi)
-OMNIBUS_SOFTWARE_BRANCH := $(shell if test -z "${OMNIBUS_SOFTWARE_BRANCH}"; then echo "master"; else echo ${OMNIBUS_SOFTWARE_BRANCH}; fi)
-DOCKER_IMAGE := $(shell if test -z "${DOCKER_IMAGE}"; then echo "centos:centos7"; else echo ${DOCKER_IMAGE}; fi)
 
 help:
 	@python -c "$$PRINT_HELP_PYSCRIPT" < $(MAKEFILE_LIST)
@@ -77,7 +71,6 @@ clean-build: ## remove build artifacts
 	rm -fr dist/
 	rm -fr .eggs/
 	rm -rf pkg/
-	rm -rf omnibus/pkg/
 	rm -rf cache/
 	find . -name '*.egg-info' -exec rm -fr {} +
 	find . -name '*.egg' -exec rm -f {} +
@@ -141,55 +134,6 @@ install: clean ## install the package to the active Python's site-packages
 		install -m 644 -o root support/twindb-backup.cron "${DESTDIR}/etc/cron.d/twindb-backup" ; \
 		mkdir -p "${DESTDIR}/etc/twindb/" ; \
 		install -m 600 -o root support/twindb-backup.cfg "${DESTDIR}/etc/twindb" ; \
-	fi
-
-.PHONY: docker-start
-docker-start: ## Start a container with /twindb-backup for debugging packaging, etc.
-	@docker run \
-		-v ${pwd}:/twindb-backup \
-		-w /twindb-backup/ \
-		-it \
-		--name builder_xtrabackup \
-		--rm \
-		--env AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID} \
-		--env AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY} \
-		--env "GC_CREDENTIALS_FILE=${GC_CREDENTIALS_FILE}" \
-		--env PLATFORM=${PLATFORM} \
-		--env OS_VERSION=${OS_VERSION} \
-		"twindb/omnibus-${PLATFORM}:${OS_VERSION}" \
-		bash -l
-
-ifeq ($(OS_VERSION),focal)
-        PLATFORM = ubuntu
-endif
-ifeq ($(OS_VERSION),jammy)
-        PLATFORM = ubuntu
-endif
-ifeq ($(OS_VERSION),7)
-        PLATFORM = centos
-endif
-ifeq ($(OS_VERSION),8)
-        PLATFORM = centos
-endif
-
-package: ## Build package - OS_VERSION must be one of: jammy, focal.
-	@docker run \
-		-v ${pwd}:/twindb-backup \
-		--name builder_xtrabackup \
-		--rm \
-		--env AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID} \
-		--env AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY} \
-		--env PLATFORM=${PLATFORM} \
-		--env OS_VERSION=${OS_VERSION} \
-		"twindb/omnibus-${PLATFORM}:${OS_VERSION}" \
-		bash -l /twindb-backup/omnibus/omnibus_build.sh
-
-install_package:
-	if [ "${PLATFORM}" == "centos" ]
-	then
-		yum install -y $(ls omnibus/pkg/*.rpm)
-	else
-		dpkg -i $(ls omnibus/pkg/*.deb) | apt-get install -f
 	fi
 
 safety: ## check for known security vulnerabilities
