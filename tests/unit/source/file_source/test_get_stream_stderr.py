@@ -27,6 +27,23 @@ def test_tar_ok_big_stderr(stderr_flood, run_bounded):
     mock_log.error.assert_not_called()
 
 
+def test_tar_closed_by_caller(stderr_flood, run_bounded):
+    """A caller that reads the archive and closes the stream ends normally, as on master."""
+    tar = stderr_flood("tar")
+    src = FileSource("/foo/bar", "daily")
+
+    def read_and_close():
+        with src.get_stream() as stream:
+            data = stream.read()
+            stream.close()
+        return data
+
+    with mock.patch("twindb_backup.source.file_source.LOG") as mock_log:
+        assert run_bounded(read_and_close, tar) == tar.stdout
+
+    mock_log.error.assert_not_called()
+
+
 @pytest.mark.parametrize("exit_code", [1, 2])
 def test_tar_fails_big_stderr(stderr_flood, run_bounded, exit_code):
     """A tar that fails with a lot of stderr is logged and exits; exit code 1 (file changed) too."""

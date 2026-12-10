@@ -63,6 +63,28 @@ def test_caller_stops_reading_early(stderr_flood, run_bounded):
     assert proc.stderr == tar.stderr
 
 
+@pytest.mark.parametrize("read_first", [True, False])
+def test_caller_closes_stdout(stderr_flood, run_bounded, read_first):
+    """A caller that closes stdout in the block gets no error; the command is waited for."""
+    tar = stderr_flood("tar")
+
+    def read_and_close():
+        with StreamedProcess(["tar"]) as proc:
+            if read_first:
+                proc.stdout.read()
+            proc.stdout.close()
+        return proc
+
+    proc = run_bounded(read_and_close, tar)
+
+    assert proc.stderr.startswith(tar.stderr)
+    if read_first:
+        assert proc.returncode == 0
+    else:
+        # The command was still writing stdout when the caller closed it.
+        assert proc.returncode != 0
+
+
 def test_no_stderr_file_on_disk(stderr_flood, run_bounded, empty_tempdir):
     """The stderr file has no name in the temp directory, during the run or after it."""
     tar = stderr_flood("tar", exit_code=2)

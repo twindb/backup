@@ -76,8 +76,8 @@ class StreamedProcess:
 
     Use it as a context manager. In the ``with`` block, ``stdout`` is a pipe
     with the command's standard output. When the block ends, the rest of
-    ``stdout`` is read and discarded, the command is waited for, and
-    ``returncode`` and ``stderr`` are set.
+    ``stdout`` is read and discarded unless the caller closed it, the command
+    is waited for, and ``returncode`` and ``stderr`` are set.
 
     The command's standard error goes to an anonymous temporary file, not
     to a pipe. A caller usually reads ``stdout`` to its end before it looks
@@ -133,7 +133,12 @@ class StreamedProcess:
         """Wait for the command and read its stderr, unless the block raised."""
         try:
             if exc_type is None:
-                self._proc.communicate()
+                if self._proc.stdout.closed:
+                    # The caller closed the stream: nothing is left to read.
+                    # communicate() would read it anyway, with only one pipe.
+                    self._proc.wait()
+                else:
+                    self._proc.communicate()
                 self.returncode = self._proc.returncode
                 self._stderr_file.seek(0)
                 self.stderr = self._stderr_file.read()
