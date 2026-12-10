@@ -150,11 +150,8 @@ def run_command(command, ok_non_zero=False):
     """
     try:
         LOG.debug("Running %s", " ".join(command))
-        proc = Popen(command, stderr=PIPE, stdout=PIPE)
-
-        yield proc.stdout
-
-        _, cerr = proc.communicate()
+        with StreamedProcess(command) as proc:
+            yield proc.stdout
 
         if proc.returncode and not ok_non_zero:
             LOG.error(
@@ -162,7 +159,7 @@ def run_command(command, ok_non_zero=False):
                 " ".join(command),
                 proc.returncode,
             )
-            LOG.error(cerr)
+            LOG.error(proc.stderr)
             sys.exit(1)
         else:
             LOG.debug("Exited with zero code")
