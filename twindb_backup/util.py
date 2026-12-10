@@ -7,6 +7,7 @@ import multiprocessing
 import os
 import shutil
 import sys
+import tempfile
 from contextlib import contextmanager
 from subprocess import PIPE, Popen
 
@@ -67,6 +68,73 @@ def empty_dir(path):
             os.unlink(file_path)
         elif os.path.isdir(file_path):
             shutil.rmtree(file_path)
+
+
+class StreamedProcess:
+    """
+    Run a command whose standard output the caller reads as a stream.
+
+    Use it as a context manager. In the ``with`` block, ``stdout`` is a pipe
+    with the command's standard output. When the block ends, the rest of
+    ``stdout`` is read and discarded, the command is waited for, and
+    ``returncode`` and ``stderr`` are set.
+
+    The command's standard error goes to an anonymous temporary file, not
+    to a pipe. A caller usually reads ``stdout`` to its end before it looks
+    at stderr. A command that writes more to a stderr pipe than the pipe
+    holds (64 KiB on Linux) would block on that write and stop producing
+    stdout, and the caller would wait for stdout forever. A file doesn't
+    fill up. tar, for one, prints a warning for every file it can't read.
+
+    The file has no name on disk, so nothing is left behind whether the
+    command succeeds, fails or is killed. It is closed when the ``with``
+    block ends. ``stderr`` holds all of it, as ``Popen.communicate()``
+    would have returned it.
+
+    :param command: Command to run.
+    :type command: list
+    :param stdin: The command's standard input, as ``subprocess.Popen`` takes it.
+    :raise OSError: if the command can't be started.
+
+    Example::
+
+        with StreamedProcess(["tar", "cf", "-", path]) as tar:
+            save(tar.stdout)
+        if tar.returncode:
+            LOG.error("tar failed: %s", tar.stderr)
+    """
+
+    def __init__(self, command, stdin=None):
+        self._command = command
+        self._stdin = stdin
+        self._proc = None
+        self._stderr_file = None
+        self.returncode = None
+        self.stderr = None
+
+    @property
+    def stdout(self):
+        """The command's standard output: a pipe to read in the ``with`` block."""
+        return self._proc.stdout
+
+    def __enter__(self):
+        self._stderr_file = tempfile.TemporaryFile()
+        try:
+            self._proc = Popen(self._command, stdin=self._stdin, stdout=PIPE, stderr=self._stderr_file)
+        except BaseException:
+            self._stderr_file.close()
+            raise
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            if exc_type is None:
+                self._proc.communicate()
+                self.returncode = self._proc.returncode
+                self._stderr_file.seek(0)
+                self.stderr = self._stderr_file.read()
+        finally:
+            self._stderr_file.close()
 
 
 @contextmanager
