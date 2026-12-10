@@ -17,11 +17,11 @@ jobs:
       - name: "Setup Python env"
         uses: "actions/setup-python@v2"
         with:
-          python-version: 3.9
+          python-version: "3.15"
 
       - name: "Run tests"
         run: |
-          pip install -U "pip ~= 23.0.0"
+          pip install -U "pip ~= 26.3"
           python -m venv ~/.env
           source ~/.env/bin/activate
           make bootstrap lint test

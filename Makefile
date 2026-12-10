@@ -24,7 +24,7 @@ export PRINT_HELP_PYSCRIPT
 BROWSER := python -c "$$BROWSER_PYSCRIPT"
 
 PYTHON := python
-PYTHON_LIB := $(shell $(PYTHON) -c "from distutils.sysconfig import get_python_lib; import sys; sys.stdout.write(get_python_lib())" )
+PYTHON_LIB := $(shell $(PYTHON) -c "import sys, sysconfig; sys.stdout.write(sysconfig.get_paths()['purelib'])" )
 
 
 PLATFORM ?= ubuntu
@@ -34,7 +34,7 @@ pwd := $(shell pwd)
 build_dir = ${pwd}/build
 top_dir = ${build_dir}/rpmbuild
 version = $(shell python -c 'from twindb_backup import __version__; print(__version__)')
-PY_MAJOR = $(shell python -c 'import sys; print(sys.version[:3])')
+PY_MAJOR = $(shell python -c 'import sys; print("%d.%d" % sys.version_info[:2])')
 LOG_LEVEL := info
 OMNIBUS_BRANCH := $(shell if test -z "${OMNIBUS_BRANCH}"; then echo "master"; else echo ${OMNIBUS_BRANCH}; fi)
 OMNIBUS_SOFTWARE_BRANCH := $(shell if test -z "${OMNIBUS_SOFTWARE_BRANCH}"; then echo "master"; else echo ${OMNIBUS_SOFTWARE_BRANCH}; fi)
@@ -50,15 +50,15 @@ virtualenv: ## create virtual environment typically used for development purpose
 
 .PHONY: pip
 pip:
-	pip install -U "pip ~= 23.0"
+	pip install -U "pip ~= 26.3"
 
 .PHONY: pip-tools
 pip-tools: pip
-	pip install -U "pip-tools ~= 7.0"
+	pip install -U "pip-tools ~= 7.7"
 
 .PHONY: setuptools
 setuptools: pip
-	pip install -U "setuptools ~= 62.3.2"
+	pip install -U "setuptools ~= 84.2"
 
 .PHONY: upgrade-requirements
 upgrade-requirements: pip-tools ## Upgrade requirements
