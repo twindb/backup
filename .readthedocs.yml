@@ -3,13 +3,18 @@
 # Read the Docs configuration file
 # See https://docs.readthedocs.io/en/stable/config-file/v2.html for details
 
-# Optionally set the version of Python
-# and requirements required to build your docs
+# Build the docs on the newest Python that Read the Docs offers.
+# CI and the packages use Python 3.15, which Read the Docs doesn't offer yet.
+build:
+    os: "ubuntu-24.04"
+    tools:
+        python: "3.14"
+
+# Requirements to build the docs
 python:
     install:
         - requirements: "requirements.txt"
         - requirements: "requirements_dev.txt"
-    version: "3.8"
 
 # Build documentation in the docs/ directory with Sphinx
 sphinx:
