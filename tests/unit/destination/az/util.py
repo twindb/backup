@@ -1,4 +1,4 @@
-import collections
+from collections.abc import Mapping
 from unittest.mock import MagicMock, patch
 
 from azure.storage.blob import ContainerClient
@@ -6,7 +6,7 @@ from azure.storage.blob import ContainerClient
 import twindb_backup.destination.az as az
 
 
-class AZParams(collections.Mapping):
+class AZParams(Mapping):
     def __init__(self, only_required=False) -> None:
         self.container_name = "test_container"
         self.connection_string = "DefaultEndpointsProtocol=https;AccountName=ACCOUNT_NAME;AccountKey=ACCOUNT_KEY;EndpointSuffix=core.windows.net"
@@ -26,7 +26,7 @@ class AZParams(collections.Mapping):
         return self.__dict__[key]
 
 
-class AZConfigParams(collections.Mapping):
+class AZConfigParams(Mapping):
     def __init__(self, only_required=False) -> None:
         self.connection_string = "test_connection_string"
         self.container_name = "test_container"
