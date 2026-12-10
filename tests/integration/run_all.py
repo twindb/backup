@@ -16,13 +16,6 @@ SUPPORTED_OS = list(DOCKER_IMAGES.keys())
 
 @click.command()
 @click.option(
-    "--build/--no-build",
-    help="Whether build package for selected OS.",
-    is_flag=True,
-    default=True,
-    show_default=True,
-)
-@click.option(
     "--pause/--no-pause",
     help="Whether pause a test if  it fails.",
     is_flag=True,
@@ -43,7 +36,7 @@ SUPPORTED_OS = list(DOCKER_IMAGES.keys())
     show_default=True,
 )
 @click.argument("version", type=click.Choice(SUPPORTED_OS), required=False)
-def run_all(build, pause, docker_image, debug, version):
+def run_all(pause, docker_image, debug, version):
     run_on_versions = [version] if version else SUPPORTED_OS
     setup_logging(LOG, debug=debug)
     for version in run_on_versions:
@@ -56,17 +49,6 @@ def run_all(build, pause, docker_image, debug, version):
         }
         if pause:
             env["PAUSE_TEST"] = "1"
-
-        if build:
-            LOG.info("Building package for OS_VERSION=%s", version)
-            try:
-                run(
-                    ["make", "package"],
-                    env=env,
-                    check=True,
-                )
-            finally:
-                run(["docker", "rm", "builder_xtrabackup", "--force"])
 
         LOG.info("Running integration tests for OS_VERSION=%s", version)
         try:
