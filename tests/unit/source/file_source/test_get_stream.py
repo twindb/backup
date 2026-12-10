@@ -1,6 +1,6 @@
 """Tests that cover the FileSource().get_stream() method."""
 
-from subprocess import PIPE
+from subprocess import PIPE  # nosec B404 - only the PIPE constant, for an assertion
 
 import mock
 import pytest

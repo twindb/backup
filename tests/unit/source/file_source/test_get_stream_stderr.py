@@ -1,5 +1,4 @@
-"""
-FileSource().get_stream() with a tar that writes more to stderr than a pipe holds.
+"""FileSource().get_stream() with a tar that writes more to stderr than a pipe holds.
 
 tar prints a warning for every file it can't read or that changes while it
 reads it. Each test reads the stream to its end within a time bound: a tar
@@ -13,11 +12,13 @@ from twindb_backup.source.file_source import FileSource
 
 
 def read_stream(source):
+    """Read the whole stream of ``source``."""
     with source.get_stream() as stream:
         return stream.read()
 
 
-def test_get_stream_tar_succeeds_with_a_lot_of_stderr(stderr_flood, run_bounded):
+def test_tar_ok_big_stderr(stderr_flood, run_bounded):
+    """A tar that succeeds with a lot of stderr streams the archive."""
     tar = stderr_flood("tar")
     src = FileSource("/foo/bar", "daily")
 
@@ -28,8 +29,11 @@ def test_get_stream_tar_succeeds_with_a_lot_of_stderr(stderr_flood, run_bounded)
 
 
 @pytest.mark.parametrize("exit_code", [1, 2])
-def test_get_stream_tar_fails_with_a_lot_of_stderr(stderr_flood, run_bounded, exit_code):
-    """tar's exit code 1, for files that changed while it read them, is a failure too."""
+def test_tar_fails_big_stderr(stderr_flood, run_bounded, exit_code):
+    """A tar that fails with a lot of stderr is logged and exits, exit code 1 too.
+
+    tar exits with 1 for files that changed while it read them.
+    """
     tar = stderr_flood("tar", exit_code=exit_code)
     src = FileSource("/foo/bar", "daily")
 

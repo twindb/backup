@@ -1,7 +1,7 @@
 """Tests for StreamedProcess: stdout in a pipe for the caller, stderr in a file."""
 
 import tempfile
-from subprocess import PIPE
+from subprocess import PIPE  # nosec B404 - only the PIPE constant, for an assertion
 
 import mock
 import pytest
@@ -9,8 +9,8 @@ import pytest
 from twindb_backup.util import StreamedProcess
 
 
-@pytest.fixture
-def empty_tempdir(tmp_path, monkeypatch):
+@pytest.fixture(name="empty_tempdir")
+def fixture_empty_tempdir(tmp_path, monkeypatch):
     """Make the tempfile module create its files in a new, empty directory."""
     path = tmp_path / "tempdir"
     path.mkdir()
@@ -18,8 +18,8 @@ def empty_tempdir(tmp_path, monkeypatch):
     return path
 
 
-@pytest.fixture
-def stderr_files(monkeypatch):
+@pytest.fixture(name="stderr_files")
+def fixture_stderr_files(monkeypatch):
     """Record the temporary files that StreamedProcess opens for stderr."""
     files = []
     temporary_file = tempfile.TemporaryFile
@@ -40,7 +40,8 @@ def run(command, read=-1):
 
 
 @pytest.mark.parametrize("exit_code", [0, 1])
-def test_streams_stdout_and_keeps_stderr(stderr_flood, run_bounded, stderr_files, exit_code):
+def test_stdout_and_stderr(stderr_flood, run_bounded, stderr_files, exit_code):
+    """Stdout streams to the caller; stderr and the exit code are set after the block."""
     tar = stderr_flood("tar", exit_code=exit_code)
 
     proc, output = run_bounded(lambda: run(["tar", "cf", "-", "/foo"]), tar)
@@ -62,7 +63,8 @@ def test_caller_stops_reading_early(stderr_flood, run_bounded):
     assert proc.stderr == tar.stderr
 
 
-def test_stderr_file_leaves_nothing_on_disk(stderr_flood, run_bounded, empty_tempdir):
+def test_no_stderr_file_on_disk(stderr_flood, run_bounded, empty_tempdir):
+    """The stderr file has no name in the temp directory, during the run or after it."""
     tar = stderr_flood("tar", exit_code=2)
 
     def run_and_list_tempdir():
@@ -74,12 +76,13 @@ def test_stderr_file_leaves_nothing_on_disk(stderr_flood, run_bounded, empty_tem
     proc, output, in_block = run_bounded(run_and_list_tempdir, tar)
 
     assert (output, proc.returncode, proc.stderr) == (tar.stdout, 2, tar.stderr)
-    assert in_block == []
-    assert list(empty_tempdir.iterdir()) == []
+    assert not in_block
+    assert not list(empty_tempdir.iterdir())
 
 
 @mock.patch("twindb_backup.util.Popen")
-def test_stderr_file_closed_when_block_raises(mock_popen, stderr_files):
+def test_closes_file_on_error(mock_popen, stderr_files):
+    """The stderr file is closed when the caller's block raises; the child isn't waited for."""
     with pytest.raises(RuntimeError):
         with StreamedProcess(["tar"]):
             raise RuntimeError("the caller failed")
@@ -89,6 +92,7 @@ def test_stderr_file_closed_when_block_raises(mock_popen, stderr_files):
 
 
 def test_command_not_found(tmp_path, stderr_files):
+    """A command that can't start raises OSError, and the stderr file is closed."""
     with pytest.raises(OSError):
         with StreamedProcess([str(tmp_path / "no-such-command")]):
             pass
@@ -98,6 +102,7 @@ def test_command_not_found(tmp_path, stderr_files):
 
 @mock.patch("twindb_backup.util.Popen")
 def test_popen_arguments(mock_popen, stderr_files):
+    """Stdout is a pipe and stderr is the temporary file."""
     stdin = mock.Mock()
     mock_popen.return_value.returncode = 0
 

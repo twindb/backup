@@ -105,6 +105,7 @@ class StreamedProcess:
     """
 
     def __init__(self, command, stdin=None):
+        """Prepare to run ``command``; it starts when the ``with`` block is entered."""
         self._command = command
         self._stdin = stdin
         self._proc = None
@@ -118,15 +119,18 @@ class StreamedProcess:
         return self._proc.stdout
 
     def __enter__(self):
+        """Start the command."""
         self._stderr_file = tempfile.TemporaryFile()
         try:
-            self._proc = Popen(self._command, stdin=self._stdin, stdout=PIPE, stderr=self._stderr_file)
+            # The command comes from the configuration or the code, never from a shell string.
+            self._proc = Popen(self._command, stdin=self._stdin, stdout=PIPE, stderr=self._stderr_file)  # nosec B603
         except BaseException:
             self._stderr_file.close()
             raise
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
+        """Wait for the command and read its stderr, unless the block raised."""
         try:
             if exc_type is None:
                 self._proc.communicate()

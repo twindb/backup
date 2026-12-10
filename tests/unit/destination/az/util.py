@@ -1,3 +1,5 @@
+"""Helpers for the AZ destination tests."""
+
 from collections.abc import Mapping
 from unittest.mock import MagicMock, patch
 
@@ -7,6 +9,8 @@ import twindb_backup.destination.az as az
 
 
 class AZParams(Mapping):
+    """Parameters of the AZ destination, as a mapping."""
+
     def __init__(self, only_required=False) -> None:
         self.container_name = "test_container"
         self.connection_string = "DefaultEndpointsProtocol=https;AccountName=ACCOUNT_NAME;AccountKey=ACCOUNT_KEY;EndpointSuffix=core.windows.net"
@@ -27,6 +31,8 @@ class AZParams(Mapping):
 
 
 class AZConfigParams(Mapping):
+    """Parameters of the AZ configuration section, as a mapping."""
+
     def __init__(self, only_required=False) -> None:
         self.connection_string = "test_connection_string"
         self.container_name = "test_container"

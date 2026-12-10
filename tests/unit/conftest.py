@@ -1,3 +1,5 @@
+"""Fixtures for the unit tests."""
+
 import os
 import signal
 import sys
@@ -37,11 +39,11 @@ sys.exit({exit_code!r})
 """
 
 
-class StandIn:
-    """
-    A stand-in for a command such as ``tar`` or ``cat``. It writes
-    ``STDERR_FLOOD_KIB`` KiB to stderr first, then its output to stdout,
-    and exits with ``exit_code``.
+class StandIn:  # pylint: disable=too-few-public-methods
+    """A stand-in for a command such as ``tar`` or ``cat``.
+
+    It writes ``STDERR_FLOOD_KIB`` KiB to stderr first, then its output to
+    stdout, and exits with ``exit_code``.
 
     :param bin_dir: Directory for the script; the fixture puts it first on ``PATH``.
     :param name: Command name, such as ``tar``.
@@ -51,6 +53,7 @@ class StandIn:
     """
 
     def __init__(self, bin_dir, name, exit_code=0, copy_stdin=False):
+        """Write the stand-in's script to ``bin_dir``."""
         line = f"{name}: stand-in warning, like the one tar prints for a file it can't read\n".encode()
         count = STDERR_FLOOD_KIB * 1024 // len(line) + 1
         self.stderr = line * count

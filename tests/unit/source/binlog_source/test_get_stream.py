@@ -1,5 +1,4 @@
-"""
-BinlogSource().get_stream() with a cat that writes more to stderr than a pipe holds.
+"""BinlogSource().get_stream() with a cat that writes more to stderr than a pipe holds.
 
 Each test reads the stream to its end within a time bound: a cat blocked on
 a full stderr pipe never ends it.
@@ -12,6 +11,7 @@ from twindb_backup.source.binlog_source import BinlogSource
 
 
 def binlog_source():
+    """Return a BinlogSource whose MySQL client says the binlogs are in /var/lib/mysql."""
     mysql_client = mock.MagicMock()
     cursor = mysql_client.cursor.return_value.__enter__.return_value
     cursor.fetchone.return_value = {"log_bin_basename": "/var/lib/mysql/mysql-bin"}
@@ -19,11 +19,13 @@ def binlog_source():
 
 
 def read_stream(source):
+    """Read the whole stream of ``source``."""
     with source.get_stream() as stream:
         return stream.read()
 
 
-def test_get_stream_cat_succeeds_with_a_lot_of_stderr(stderr_flood, run_bounded):
+def test_binlog_ok_big_stderr(stderr_flood, run_bounded):
+    """A cat that succeeds with a lot of stderr streams the binlog."""
     cat = stderr_flood("cat")
     src = binlog_source()
 
@@ -33,7 +35,8 @@ def test_get_stream_cat_succeeds_with_a_lot_of_stderr(stderr_flood, run_bounded)
     mock_log.error.assert_not_called()
 
 
-def test_get_stream_cat_fails_with_a_lot_of_stderr(stderr_flood, run_bounded):
+def test_binlog_fails_big_stderr(stderr_flood, run_bounded):
+    """A cat that fails with a lot of stderr is logged with its stderr and exits."""
     cat = stderr_flood("cat", exit_code=1)
     src = binlog_source()
 
