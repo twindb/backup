@@ -37,6 +37,7 @@ SUPPORTED_OS = list(DOCKER_IMAGES.keys())
 )
 @click.argument("version", type=click.Choice(SUPPORTED_OS), required=False)
 def run_all(pause, docker_image, debug, version):
+    """Run the integration tests on VERSION, or on every supported OS."""
     run_on_versions = [version] if version else SUPPORTED_OS
     setup_logging(LOG, debug=debug)
     for version in run_on_versions:

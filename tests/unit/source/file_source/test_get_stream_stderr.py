@@ -1,9 +1,8 @@
-"""FileSource().get_stream() with a tar that writes more to stderr than a pipe holds.
+"""FileSource().get_stream() with a tar that writes more to stderr than a pipe holds."""
 
-tar prints a warning for every file it can't read or that changes while it
-reads it. Each test reads the stream to its end within a time bound: a tar
-blocked on a full stderr pipe never ends it.
-"""
+# tar prints a warning for every file it can't read or that changes while it
+# reads it. Each test reads the stream to its end within a time bound: a tar
+# blocked on a full stderr pipe never ends it.
 
 import mock
 import pytest
@@ -30,10 +29,7 @@ def test_tar_ok_big_stderr(stderr_flood, run_bounded):
 
 @pytest.mark.parametrize("exit_code", [1, 2])
 def test_tar_fails_big_stderr(stderr_flood, run_bounded, exit_code):
-    """A tar that fails with a lot of stderr is logged and exits, exit code 1 too.
-
-    tar exits with 1 for files that changed while it read them.
-    """
+    """A tar that fails with a lot of stderr is logged and exits; exit code 1 (file changed) too."""
     tar = stderr_flood("tar", exit_code=exit_code)
     src = FileSource("/foo/bar", "daily")
 

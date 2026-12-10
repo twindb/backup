@@ -39,18 +39,13 @@ sys.exit({exit_code!r})
 """
 
 
+# A stand-in writes STDERR_FLOOD_KIB KiB to stderr first, then its output to
+# stdout, and exits with exit_code. bin_dir is the directory for its script,
+# which the fixture puts first on PATH; name is the command's name, such as tar.
+# With copy_stdin, it copies stdin to stdout, as "cat -" does, instead of
+# writing STAND_IN_STDOUT.
 class StandIn:  # pylint: disable=too-few-public-methods
-    """A stand-in for a command such as ``tar`` or ``cat``.
-
-    It writes ``STDERR_FLOOD_KIB`` KiB to stderr first, then its output to
-    stdout, and exits with ``exit_code``.
-
-    :param bin_dir: Directory for the script; the fixture puts it first on ``PATH``.
-    :param name: Command name, such as ``tar``.
-    :param exit_code: Exit code of the stand-in.
-    :param copy_stdin: Copy stdin to stdout, as ``cat -`` does, instead of
-        writing ``STAND_IN_STDOUT``.
-    """
+    """A stand-in for a command such as ``tar`` or ``cat`` that floods stderr."""
 
     def __init__(self, bin_dir, name, exit_code=0, copy_stdin=False):
         """Write the stand-in's script to ``bin_dir``."""
@@ -83,11 +78,8 @@ class StandIn:  # pylint: disable=too-few-public-methods
 
 @pytest.fixture
 def stderr_flood(tmp_path, monkeypatch):
-    """
-    Factory of stand-in commands that write more to stderr than a pipe holds.
-    Their directory is first on ``PATH`` for the test.
-    Takes the arguments of :class:`StandIn`, except ``bin_dir``.
-    """
+    """Return a factory of StandIn commands, whose directory is first on ``PATH`` for the test."""
+    # The factory takes the arguments of StandIn, except bin_dir.
     bin_dir = tmp_path / "stand-in-bin"
     bin_dir.mkdir()
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
@@ -100,12 +92,10 @@ def stderr_flood(tmp_path, monkeypatch):
 
 @pytest.fixture
 def run_bounded():
-    """
-    Return a function that calls ``func()`` in a daemon thread and waits for it
-    at most ``STREAM_TIMEOUT`` seconds. It returns what ``func()`` returns, or
-    raises what it raises, ``SystemExit`` included. If ``func()`` doesn't end in
-    time, it kills ``stand_in``, which ends the stream, and fails the test.
-    """
+    """Return run(func, stand_in): call ``func()`` in a thread for at most ``STREAM_TIMEOUT`` seconds."""
+    # run() returns what func() returns, or raises what it raises, SystemExit
+    # included. If func() doesn't end in time, it kills stand_in, which ends
+    # the stream, and fails the test.
 
     def run(func, stand_in):
         outcome = {}

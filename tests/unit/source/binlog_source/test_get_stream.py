@@ -1,8 +1,7 @@
-"""BinlogSource().get_stream() with a cat that writes more to stderr than a pipe holds.
+"""BinlogSource().get_stream() with a cat that writes more to stderr than a pipe holds."""
 
-Each test reads the stream to its end within a time bound: a cat blocked on
-a full stderr pipe never ends it.
-"""
+# Each test reads the stream to its end within a time bound: a cat blocked on
+# a full stderr pipe never ends it.
 
 import mock
 import pytest

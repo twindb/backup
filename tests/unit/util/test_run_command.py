@@ -1,8 +1,7 @@
-"""run_command() with a command that writes more to stderr than a pipe holds.
+"""run_command() with a command that writes more to stderr than a pipe holds."""
 
-Each test reads the command's output to its end within a time bound: a command
-blocked on a full stderr pipe never ends it.
-"""
+# Each test reads the command's output to its end within a time bound: a command
+# blocked on a full stderr pipe never ends it.
 
 import mock
 import pytest
