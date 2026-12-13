@@ -481,11 +481,11 @@ def restore_from_file(twindb_config, copy, dst_dir):
                     if cerr:
                         LOG.error("STDERR: %s", cerr)
                     return
-            LOG.info("Successfully restored %s in %s", copy.key, dst_dir)
         except (OSError, DestinationError) as err:
             LOG.error("Failed to decompress %s: %s", copy.key, err)
             sys.exit(1)
 
+    LOG.info("Successfully restored %s in %s", copy.key, dst_dir)
     export_info(
         twindb_config,
         data=time.time() - restore_start,

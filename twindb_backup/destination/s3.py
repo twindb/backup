@@ -7,13 +7,15 @@ import re
 import socket
 import time
 from contextlib import contextmanager
-from multiprocessing import Process
+from io import FileIO
+from threading import Event, Thread
 from urllib.parse import urlparse
 
 import boto3
 from boto3.s3.transfer import TransferConfig
 from botocore.client import Config
 from botocore.exceptions import ClientError
+from s3transfer.exceptions import RetriesExceededError
 
 from twindb_backup import LOG
 from twindb_backup.destination.base_destination import BaseDestination
@@ -40,6 +42,27 @@ S3_UPLOAD_IO_QUEUE_SIZE = 200
 S3_UPLOAD_IO_CHUNKS_SIZE_BYTES = 256 * 1024
 
 AWS_DEFAULT_REGION = "us-east-1"
+
+
+class _ReaderClosed(BrokenPipeError):
+    """The restore consumer stopped reading from our pipe."""
+
+
+class _DownloadPipe(FileIO):
+    """Write each boto3 chunk in full and remember when retrying becomes unsafe."""
+
+    started = False
+
+    def write(self, data):
+        pending = memoryview(data)
+        while pending:
+            try:
+                written = super().write(pending)
+            except BrokenPipeError as err:
+                raise _ReaderClosed from err
+            self.started = True
+            pending = pending[written:]
+        return len(data)
 
 
 class S3FileAccess(object):  # pylint: disable=too-few-public-methods
@@ -188,65 +211,61 @@ class S3(BaseDestination):
         path = "%s/%s" % (self.remote_path, copy.key)
         object_key = urlparse(path).path.lstrip("/")
 
-        def _download_object(s3_client, bucket_name, key, read_fd, write_fd):
-            # The read end of the pipe must be closed in the child process
-            # before we start writing to it.
-            os.close(read_fd)
+        stopped = Event()
+        error = None
 
-            with os.fdopen(write_fd, "wb") as w_pipe:
-                try:
-                    retry_interval = 2
-                    for _ in range(10):
-                        try:
-                            s3_client.download_fileobj(bucket_name, key, w_pipe)
-                            return
-                        except ClientError as err:
-                            LOG.warning(err)
-                            LOG.warning("Will retry in %d seconds", retry_interval)
-                            time.sleep(retry_interval)
-                            retry_interval *= 2
+        def download():
+            nonlocal error
+            try:
+                with _DownloadPipe(write_fd, "wb", closefd=False) as output:
+                    self._download_object(object_key, output, stopped)
+            except BaseException as err:  # pylint: disable=broad-exception-caught
+                error = err
+            finally:
+                os.close(write_fd)
 
-                except IOError as err:
-                    LOG.error(err)
-                    exit(1)
-
-        download_proc = None
+        LOG.debug("Fetching object %s from bucket %s", object_key, self._bucket)
+        worker = Thread(target=download, name="_download_object")
+        read_fd, write_fd = os.pipe()
         try:
-            LOG.debug("Fetching object %s from bucket %s", object_key, self._bucket)
+            worker.start()
+        except BaseException:
+            os.close(write_fd)
+            os.close(read_fd)
+            raise
 
-            read_pipe, write_pipe = os.pipe()
-
-            download_proc = Process(
-                target=_download_object,
-                args=(
-                    self.s3_client,
-                    self._bucket,
-                    object_key,
-                    read_pipe,
-                    write_pipe,
-                ),
-                name="_download_object",
-            )
-            download_proc.start()
-
-            # The write end of the pipe must be closed in this process before
-            # we start reading from it.
-            os.close(write_pipe)
-            LOG.debug("read_pipe type: %s", type(read_pipe))
-            yield read_pipe
-
-            os.close(read_pipe)
-            download_proc.join()
-
-            if download_proc.exitcode:
-                LOG.error("Failed to download %s", path)
-                # exit(1)
-
-            LOG.debug("Successfully streamed %s", path)
-
+        try:
+            yield read_fd
         finally:
-            if download_proc:
-                download_proc.join()
+            # Threads share descriptors. Only the worker closes write_fd after
+            # start, and we must release a blocked write before joining it.
+            os.close(read_fd)
+            stopped.set()
+            worker.join()
+
+        # A consumer exception already propagated through the finally block.
+        if isinstance(error, _ReaderClosed):
+            return
+        if error is not None:
+            raise S3DestinationError(f"Failed to download {path}") from error
+        LOG.debug("Successfully streamed %s", path)
+
+    def _download_object(self, key, output, stopped):
+        """Retry a download only while the pipe is still empty."""
+        # s3transfer can restart a streaming response at offset zero even
+        # after writing to a non-seekable destination. Retry here instead.
+        config = TransferConfig(num_download_attempts=1)
+        for attempt in range(10):
+            try:
+                self.s3_client.download_fileobj(self._bucket, key, output, Config=config)
+                return
+            except (ClientError, RetriesExceededError) as err:
+                if output.started or attempt == 9:
+                    raise
+                delay = 2 ** (attempt + 1)
+                LOG.warning("%s. Will retry in %d seconds.", err, delay)
+                if stopped.wait(delay):
+                    raise
 
     @staticmethod
     def get_transfer_config():
