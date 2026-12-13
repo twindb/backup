@@ -24,112 +24,125 @@ COPY = SimpleNamespace(key="host/daily/files/backup.tar.gz")
 PAYLOAD = bytes(range(256)) * 8192
 
 
-def test_stream_bytes_and_eof(s3):
-    def download(bucket, key, output, **kwargs):
-        assert (bucket, key) == (s3.bucket, COPY.key)
+@pytest.fixture(name="destination")
+def isolated_destination(request):
+    """Restore the environment after the S3 fixture sets synthetic credentials."""
+    with patch.dict(os.environ):
+        yield request.getfixturevalue("s3")
+
+
+def test_stream_bytes_and_eof(destination):
+    """Stream more than the pipe can hold and check EOF and descriptor cleanup."""
+
+    def download(bucket, key, output, **_kwargs):
+        assert (bucket, key) == (destination.bucket, COPY.key)
         output.write(PAYLOAD)
 
-    s3.s3_client.download_fileobj = Mock(side_effect=download)
-    stream = s3.get_stream(COPY)
-    s3.s3_client.download_fileobj.assert_not_called()
+    destination.s3_client.download_fileobj = Mock(side_effect=download)
+    stream = destination.get_stream(COPY)
+    destination.s3_client.download_fileobj.assert_not_called()
 
-    with stream as fd:
-        assert isinstance(fd, int)
-        assert len(PAYLOAD) > fcntl.fcntl(fd, fcntl.F_GETPIPE_SZ)
-        with os.fdopen(fd, "rb", closefd=False) as reader:
+    with stream as read_fd:
+        assert isinstance(read_fd, int)
+        assert len(PAYLOAD) > fcntl.fcntl(read_fd, fcntl.F_GETPIPE_SZ)
+        with os.fdopen(read_fd, "rb", closefd=False) as reader:
             assert reader.read() == PAYLOAD
             assert reader.read(1) == b""
 
-    s3.s3_client.download_fileobj.assert_called_once()
-    assert s3.s3_client.download_fileobj.call_args.args[2].closed
+    destination.s3_client.download_fileobj.assert_called_once()
+    assert destination.s3_client.download_fileobj.call_args.args[2].closed
     with pytest.raises(OSError):
-        os.fstat(fd)
+        os.fstat(read_fd)
 
 
-def test_start_failure_closes_both_descriptors(s3, monkeypatch):
+def test_worker_start_failure(destination, monkeypatch):
+    """A worker that never starts owns neither end and must not be joined."""
     descriptors = os.pipe()
     monkeypatch.setattr(os, "pipe", lambda: descriptors)
     failure = RuntimeError("cannot start worker")
     with patch.object(Thread, "start", side_effect=failure), patch.object(Thread, "join") as join:
         with pytest.raises(RuntimeError) as caught:
-            with s3.get_stream(COPY):
+            with destination.get_stream(COPY):
                 pytest.fail("stream opened without a worker")
 
     assert caught.value is failure
     join.assert_not_called()
-    for fd in descriptors:
+    for descriptor in descriptors:
         with pytest.raises(OSError):
-            os.fstat(fd)
+            os.fstat(descriptor)
 
 
-@pytest.fixture
-def backoff():
+@pytest.fixture(name="backoff")
+def retry_wait():
+    """Record retry delays without sleeping."""
     with patch("twindb_backup.destination.s3.Event") as event:
         event.return_value.wait.return_value = False
         yield event.return_value.wait
 
 
-def test_retries_before_output(s3, backoff):
+def test_retries_before_output(destination, backoff):
+    """A transient error before the first write can be retried safely."""
     failure = ClientError({"Error": {"Code": "SlowDown"}}, "GetObject")
 
-    def download(bucket, key, output, **kwargs):
+    def download(_bucket, _key, output, **_kwargs):
         if download_fileobj.call_count == 1:
             raise failure
         output.write(b"recovered")
 
-    download_fileobj = s3.s3_client.download_fileobj = Mock(side_effect=download)
-    with s3.get_stream(COPY) as fd:
-        with os.fdopen(fd, "rb", closefd=False) as reader:
+    download_fileobj = destination.s3_client.download_fileobj = Mock(side_effect=download)
+    with destination.get_stream(COPY) as read_fd:
+        with os.fdopen(read_fd, "rb", closefd=False) as reader:
             assert reader.read() == b"recovered"
 
     assert download_fileobj.call_count == 2
     backoff.assert_called_once_with(2)
 
 
-def test_exhausted_retries_fail_after_eof(s3, backoff, caplog):
+def test_exhausted_retries(destination, backoff, caplog):
+    """EOF after the final failure must be followed by a context exit error."""
     failure = ClientError({"Error": {"Code": "SlowDown"}}, "GetObject")
-    s3.s3_client.download_fileobj = Mock(side_effect=failure)
+    destination.s3_client.download_fileobj = Mock(side_effect=failure)
     with pytest.raises(S3DestinationError) as caught:
-        with s3.get_stream(COPY) as fd:
-            assert os.read(fd, 1) == b""
+        with destination.get_stream(COPY) as read_fd:
+            assert os.read(read_fd, 1) == b""
 
     assert caught.value.__cause__ is failure
-    assert s3.s3_client.download_fileobj.call_count == 10
+    assert destination.s3_client.download_fileobj.call_count == 10
     assert backoff.call_count == 9
     assert "Successfully streamed" not in caplog.text
 
 
-def test_never_retries_after_output(s3, backoff):
+def test_no_retry_after_output(destination, backoff):
+    """A failed download must leave exactly one prefix in the pipe."""
     failure = ClientError({"Error": {"Code": "SlowDown"}}, "GetObject")
 
-    def download(bucket, key, output, **kwargs):
+    def download(_bucket, _key, output, **_kwargs):
         output.write(b"prefix")
         raise failure
 
-    s3.s3_client.download_fileobj = Mock(side_effect=download)
+    destination.s3_client.download_fileobj = Mock(side_effect=download)
     with pytest.raises(S3DestinationError) as caught:
-        with s3.get_stream(COPY) as fd:
-            with os.fdopen(fd, "rb", closefd=False) as reader:
+        with destination.get_stream(COPY) as read_fd:
+            with os.fdopen(read_fd, "rb", closefd=False) as reader:
                 assert reader.read() == b"prefix"
 
     assert caught.value.__cause__ is failure
-    s3.s3_client.download_fileobj.assert_called_once()
+    destination.s3_client.download_fileobj.assert_called_once()
     backoff.assert_not_called()
 
 
-def test_boto3_cannot_replay_partial_response(s3):
-    # A single-part transfer can retry a streaming read from offset zero
-    # inside download_fileobj, before our own retry loop sees the failure.
+def test_no_sdk_replay(destination):
+    """Exercise boto3's single-part transfer with a mid-response timeout."""
     failure = TimeoutError("read interrupted")
     body = Mock()
     body.read.side_effect = [b"prefix", failure]
-    with Stubber(s3.s3_client) as stub:
+    with Stubber(destination.s3_client) as stub:
         stub.add_response("head_object", {"ContentLength": 12})
         stub.add_response("get_object", {"Body": body})
         stub.add_response("get_object", {"Body": BytesIO(b"prefixsuffix")})
         with pytest.raises(S3DestinationError) as caught:
-            with s3.get_stream(COPY) as fd:
-                with os.fdopen(fd, "rb", closefd=False) as reader:
+            with destination.get_stream(COPY) as read_fd:
+                with os.fdopen(read_fd, "rb", closefd=False) as reader:
                     assert reader.read() == b"prefix"
 
     assert isinstance(caught.value.__cause__, RetriesExceededError)
@@ -137,17 +150,19 @@ def test_boto3_cannot_replay_partial_response(s3):
 
 
 @pytest.mark.parametrize("consumer_raises", [False, True])
-def test_close_reader_before_joining_blocked_writer(s3, consumer_raises, caplog):
-    def download(bucket, key, output, **kwargs):
+def test_blocked_writer(destination, consumer_raises, caplog):
+    """Release a blocked writer on both normal and exceptional early exit."""
+
+    def download(_bucket, _key, output, **_kwargs):
         output.write(PAYLOAD)
 
-    s3.s3_client.download_fileobj = Mock(side_effect=download)
+    destination.s3_client.download_fileobj = Mock(side_effect=download)
     failure = ValueError("consumer failed")
 
     def consume():
-        with s3.get_stream(COPY) as fd:
+        with destination.get_stream(COPY) as read_fd:
             # The writer started, but the rest cannot fit until we read more.
-            assert os.read(fd, 1) == PAYLOAD[:1]
+            assert os.read(read_fd, 1) == PAYLOAD[:1]
             if consumer_raises:
                 raise failure
 
@@ -158,19 +173,20 @@ def test_close_reader_before_joining_blocked_writer(s3, consumer_raises, caplog)
     else:
         consume()
 
-    assert s3.s3_client.download_fileobj.call_args.args[2].closed
+    assert destination.s3_client.download_fileobj.call_args.args[2].closed
     assert "Successfully streamed" not in caplog.text
 
 
-def test_restore_does_not_report_success_before_stream_exit(s3, tmp_path, caplog):
+def test_late_restore_failure(destination, tmp_path, caplog):
+    """Even when tar succeeds, a late download error must prevent success reporting."""
     failure = OSError("failed after last chunk")
 
-    def download(bucket, key, output, **kwargs):
+    def download(_bucket, _key, output, **_kwargs):
         output.write(gzip.compress(bytes(10240)))  # A complete, empty tar archive.
         raise failure
 
-    s3.s3_client.download_fileobj = Mock(side_effect=download)
-    config = SimpleNamespace(keep_local_path=None, destination=lambda: s3, gpg=None, exporter=Mock())
+    destination.s3_client.download_fileobj = Mock(side_effect=download)
+    config = SimpleNamespace(keep_local_path=None, destination=lambda: destination, gpg=None, exporter=Mock())
     with pytest.raises(S3DestinationError) as caught:
         restore_from_file(config, COPY, str(tmp_path))
 
