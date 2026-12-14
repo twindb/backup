@@ -75,11 +75,35 @@ def test_revert_stream(mock_popen, input_file, keyring_file, secret_keyring_file
                 "--trust-model",
                 "always",
                 "--secret-keyring",
-                gpg.secret_keyring,
+                str(secret_keyring_file),
                 "--keyring",
                 gpg.keyring,
                 "--recipient",
                 gpg.recipient,
+                "--decrypt",
+                "--yes",
+                "--batch",
+            ]
+            mock_popen.assert_called_once_with(expected_cmd, stdin=gpg.input, stdout=PIPE, stderr=mock.ANY)
+
+
+@pytest.mark.parametrize("secret_keyring", [None, ""])
+@mock.patch("twindb_backup.util.Popen")
+def test_no_secret_keyring(mock_popen, input_file, keyring_file, secret_keyring):
+    """An absent or blank secret keyring must omit both the option and its value."""
+    mock_popen.return_value.returncode = 0
+    with open(str(input_file)) as stream:
+        gpg = Gpg(stream, "a@a.com", str(keyring_file), secret_keyring=secret_keyring)
+        with gpg.revert_stream():
+            expected_cmd = [
+                "gpg",
+                "--no-default-keyring",
+                "--trust-model",
+                "always",
+                "--keyring",
+                str(keyring_file),
+                "--recipient",
+                "a@a.com",
                 "--decrypt",
                 "--yes",
                 "--batch",

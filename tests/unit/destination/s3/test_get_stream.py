@@ -5,6 +5,7 @@ import gzip
 import os
 import shutil
 import subprocess  # nosec B404 - run only GnuPG tools with fixed arguments and no shell
+import tarfile
 import tracemalloc
 from io import BytesIO
 from threading import Thread
@@ -17,6 +18,7 @@ from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 from s3transfer.exceptions import RetriesExceededError
 
+from twindb_backup.configuration.gpg import GPGConfig
 from twindb_backup.destination.exceptions import S3DestinationError
 from twindb_backup.modifiers.exceptions import ModifierException
 from twindb_backup.restore import restore_from_file
@@ -200,9 +202,9 @@ def test_late_restore_failure(destination, tmp_path, caplog):
     config.exporter.export.assert_not_called()
 
 
-@pytest.fixture(name="encrypted_restore")
-def fixture_encrypted_restore(destination, tmp_path, monkeypatch):
-    """Encrypt enough invalid tar data to fill both pipes after tar rejects the header."""
+@pytest.fixture(name="encrypt_backup")
+def fixture_encrypt_backup(destination, tmp_path, monkeypatch):
+    """Serve a GPG-encrypted payload from stubbed S3 using a disposable key."""
     gpg = shutil.which("gpg")
     gpgconf = shutil.which("gpgconf")
     if not gpg or not gpgconf:
@@ -212,14 +214,20 @@ def fixture_encrypted_restore(destination, tmp_path, monkeypatch):
     home.mkdir(mode=0o700)
     monkeypatch.setenv("GNUPGHOME", str(home))
     recipient = "restore@example.invalid"
-    settings = SimpleNamespace(
-        recipient=recipient, keyring=str(home / "pubring.kbx"), secret_keyring=str(home / "secring.gpg")
-    )
+    settings = GPGConfig(recipient=recipient, keyring=str(home / "pubring.kbx"))
     ciphertext = tmp_path / "data.gpg"
 
     def download(_bucket, _key, output, **_kwargs):
         with ciphertext.open("rb") as source:
             shutil.copyfileobj(source, output, length=65536)
+
+    def encrypt(data):
+        subprocess.run(  # nosec B603 - local fixture in a disposable GnuPG home
+            [gpg, "--batch", "--recipient", recipient, "--output", str(ciphertext), "--encrypt"],
+            input=data,
+            check=True,
+        )
+        return SimpleNamespace(keep_local_path=None, destination=lambda: destination, gpg=settings, exporter=Mock())
 
     destination.s3_client.download_fileobj = download
     try:
@@ -238,14 +246,29 @@ def fixture_encrypted_restore(destination, tmp_path, monkeypatch):
             ],
             check=True,
         )
-        subprocess.run(  # nosec B603 - local fixture in a disposable GnuPG home
-            [gpg, "--batch", "--recipient", recipient, "--output", str(ciphertext), "--encrypt"],
-            input=b"invalid archive" + os.urandom(4 * 1024**2),
-            check=True,
-        )
-        yield SimpleNamespace(keep_local_path=None, destination=lambda: destination, gpg=settings, exporter=Mock())
+        yield encrypt
     finally:
         subprocess.run([gpgconf, "--kill", "gpg-agent"], check=True)  # nosec B603 - fixture agent only
+
+
+def test_restore_no_secret_keyring(encrypt_backup, tmp_path):
+    """GPG can decrypt with the private key in GNUPGHOME alone."""
+    archive = BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        member = tarfile.TarInfo("data.bin")
+        member.size = len(PAYLOAD)
+        tar.addfile(member, BytesIO(PAYLOAD))
+
+    config = encrypt_backup(archive.getvalue())
+    output = tmp_path / "out"
+    restore_from_file(config, COPY, str(output))
+    assert (output / "data.bin").read_bytes() == PAYLOAD
+
+
+@pytest.fixture(name="encrypted_restore")
+def fixture_encrypted_restore(encrypt_backup):
+    """Encrypt enough invalid tar data to fill both pipes after tar rejects the header."""
+    return encrypt_backup(b"invalid archive" + os.urandom(4 * 1024**2))
 
 
 def test_missing_tar(encrypted_restore, tmp_path, monkeypatch, caplog):

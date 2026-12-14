@@ -53,14 +53,14 @@ class Gpg(Modifier):
 
     @property
     def _unmodifier_cmd(self):
-        """get decompression program cmd"""
+        """Build the decrypt command, preserving explicit legacy secret keyrings."""
+        secret_args = ["--secret-keyring", self.secret_keyring] if self.secret_keyring else []
         return [
             "gpg",
             "--no-default-keyring",
             "--trust-model",
             "always",
-            "--secret-keyring",
-            self.secret_keyring,
+            *secret_args,
             "--keyring",
             self.keyring,
             "--recipient",
