@@ -104,12 +104,15 @@ def test_no_stderr_file_on_disk(stderr_flood, run_bounded, empty_tempdir):
 
 @mock.patch("twindb_backup.util.Popen")
 def test_closes_file_on_error(mock_popen, stderr_files):
-    """The stderr file is closed when the caller's block raises; the child isn't waited for."""
+    """An exceptional exit stops and reaps the child without collecting its output."""
     with pytest.raises(RuntimeError):
         with StreamedProcess(["tar"]):
             raise RuntimeError("the caller failed")
 
     assert [f.closed for f in stderr_files] == [True]
+    mock_popen.return_value.stdout.close.assert_called_once_with()
+    mock_popen.return_value.kill.assert_called_once_with()
+    mock_popen.return_value.wait.assert_called_once_with()
     mock_popen.return_value.communicate.assert_not_called()
 
 
