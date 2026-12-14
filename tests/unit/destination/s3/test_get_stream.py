@@ -18,7 +18,6 @@ from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 from s3transfer.exceptions import RetriesExceededError
 
-from twindb_backup.configuration.gpg import GPGConfig
 from twindb_backup.destination.exceptions import S3DestinationError
 from twindb_backup.modifiers.exceptions import ModifierException
 from twindb_backup.restore import restore_from_file
@@ -203,18 +202,8 @@ def test_late_restore_failure(destination, tmp_path, caplog):
 
 
 @pytest.fixture(name="encrypt_backup")
-def fixture_encrypt_backup(destination, tmp_path, monkeypatch):
+def fixture_encrypt_backup(destination, tmp_path, gpg_config):
     """Serve a GPG-encrypted payload from stubbed S3 using a disposable key."""
-    gpg = shutil.which("gpg")
-    gpgconf = shutil.which("gpgconf")
-    if not gpg or not gpgconf:
-        pytest.skip("GnuPG is required to test the encrypted restore pipeline")
-
-    home = tmp_path / "gnupg"
-    home.mkdir(mode=0o700)
-    monkeypatch.setenv("GNUPGHOME", str(home))
-    recipient = "restore@example.invalid"
-    settings = GPGConfig(recipient=recipient, keyring=str(home / "pubring.kbx"))
     ciphertext = tmp_path / "data.gpg"
 
     def download(_bucket, _key, output, **_kwargs):
@@ -223,32 +212,22 @@ def fixture_encrypt_backup(destination, tmp_path, monkeypatch):
 
     def encrypt(data):
         subprocess.run(  # nosec B603 - local fixture in a disposable GnuPG home
-            [gpg, "--batch", "--recipient", recipient, "--output", str(ciphertext), "--encrypt"],
+            [
+                shutil.which("gpg"),
+                "--batch",
+                "--recipient",
+                gpg_config.recipient,
+                "--output",
+                str(ciphertext),
+                "--encrypt",
+            ],
             input=data,
             check=True,
         )
-        return SimpleNamespace(keep_local_path=None, destination=lambda: destination, gpg=settings, exporter=Mock())
+        return SimpleNamespace(keep_local_path=None, destination=lambda: destination, gpg=gpg_config, exporter=Mock())
 
     destination.s3_client.download_fileobj = download
-    try:
-        subprocess.run(  # nosec B603 - local fixture in a disposable GnuPG home
-            [
-                gpg,
-                "--batch",
-                "--pinentry-mode",
-                "loopback",
-                "--passphrase",
-                "",
-                "--quick-generate-key",
-                recipient,
-                "rsa2048",
-                "encr",
-            ],
-            check=True,
-        )
-        yield encrypt
-    finally:
-        subprocess.run([gpgconf, "--kill", "gpg-agent"], check=True)  # nosec B603 - fixture agent only
+    return encrypt
 
 
 def test_restore_no_secret_keyring(encrypt_backup, tmp_path):
