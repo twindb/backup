@@ -446,24 +446,23 @@ def restore_from_file(twindb_config, copy, dst_dir):
     keep_local_path = twindb_config.keep_local_path
 
     if keep_local_path and os.path.exists(osp.join(keep_local_path, copy.key)):
-        dst = Local(osp.join(keep_local_path, copy.key))
-        stream = dst.get_stream(copy)
+        dst = Local(keep_local_path)
     else:
         dst = twindb_config.destination()
-        stream = dst.get_stream(copy)
 
-        # GPG modifier
-        if twindb_config.gpg:
-            gpg = Gpg(
-                stream,
-                twindb_config.gpg.recipient,
-                twindb_config.gpg.keyring,
-                secret_keyring=twindb_config.gpg.secret_keyring,
-            )
-            LOG.debug("Decrypting stream")
-            stream = gpg.revert_stream()
-        else:
-            LOG.debug("Not decrypting the stream")
+    stream = dst.get_stream(copy)
+    # GPG modifier
+    if twindb_config.gpg:
+        gpg = Gpg(
+            stream,
+            twindb_config.gpg.recipient,
+            twindb_config.gpg.keyring,
+            secret_keyring=twindb_config.gpg.secret_keyring,
+        )
+        LOG.debug("Decrypting stream")
+        stream = gpg.revert_stream()
+    else:
+        LOG.debug("Not decrypting the stream")
 
     with stream as handler:
         try:
