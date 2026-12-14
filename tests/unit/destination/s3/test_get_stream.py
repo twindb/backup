@@ -251,7 +251,7 @@ def fixture_encrypt_backup(destination, tmp_path, monkeypatch):
         subprocess.run([gpgconf, "--kill", "gpg-agent"], check=True)  # nosec B603 - fixture agent only
 
 
-def test_restore_without_secret_keyring(encrypt_backup, tmp_path):
+def test_restore_no_secret_keyring(encrypt_backup, tmp_path):
     """GPG can decrypt with the private key in GNUPGHOME alone."""
     archive = BytesIO()
     with tarfile.open(fileobj=archive, mode="w:gz") as tar:
