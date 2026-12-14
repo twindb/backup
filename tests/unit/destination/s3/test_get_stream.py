@@ -3,17 +3,22 @@
 import fcntl
 import gzip
 import os
+import shutil
+import subprocess  # nosec B404 - run only GnuPG tools with fixed arguments and no shell
+import tracemalloc
 from io import BytesIO
 from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import psutil
 import pytest
 from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 from s3transfer.exceptions import RetriesExceededError
 
 from twindb_backup.destination.exceptions import S3DestinationError
+from twindb_backup.modifiers.exceptions import ModifierException
 from twindb_backup.restore import restore_from_file
 
 # A leaked writer can block read() forever. A stuck join can also outlive a
@@ -193,3 +198,94 @@ def test_late_restore_failure(destination, tmp_path, caplog):
     assert caught.value.__cause__ is failure
     assert "Successfully restored" not in caplog.text
     config.exporter.export.assert_not_called()
+
+
+@pytest.fixture(name="encrypted_restore")
+def fixture_encrypted_restore(destination, tmp_path, monkeypatch):
+    """Encrypt enough invalid tar data to fill both pipes after tar rejects the header."""
+    gpg = shutil.which("gpg")
+    gpgconf = shutil.which("gpgconf")
+    if not gpg or not gpgconf:
+        pytest.skip("GnuPG is required to test the encrypted restore pipeline")
+
+    home = tmp_path / "gnupg"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("GNUPGHOME", str(home))
+    recipient = "restore@example.invalid"
+    settings = SimpleNamespace(
+        recipient=recipient, keyring=str(home / "pubring.kbx"), secret_keyring=str(home / "secring.gpg")
+    )
+    ciphertext = tmp_path / "data.gpg"
+
+    def download(_bucket, _key, output, **_kwargs):
+        with ciphertext.open("rb") as source:
+            shutil.copyfileobj(source, output, length=65536)
+
+    destination.s3_client.download_fileobj = download
+    try:
+        subprocess.run(  # nosec B603 - local fixture in a disposable GnuPG home
+            [
+                gpg,
+                "--batch",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase",
+                "",
+                "--quick-generate-key",
+                recipient,
+                "rsa2048",
+                "encr",
+            ],
+            check=True,
+        )
+        subprocess.run(  # nosec B603 - local fixture in a disposable GnuPG home
+            [gpg, "--batch", "--recipient", recipient, "--output", str(ciphertext), "--encrypt"],
+            input=b"invalid archive" + os.urandom(4 * 1024**2),
+            check=True,
+        )
+        yield SimpleNamespace(keep_local_path=None, destination=lambda: destination, gpg=settings, exporter=Mock())
+    finally:
+        subprocess.run([gpgconf, "--kill", "gpg-agent"], check=True)  # nosec B603 - fixture agent only
+
+
+def test_missing_tar(encrypted_restore, tmp_path, monkeypatch, caplog):
+    """A tar launch error must reap GPG before joining the blocked S3 writer."""
+    (tmp_path / "gpg").symlink_to(shutil.which("gpg"))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(SystemExit) as caught:
+        restore_from_file(encrypted_restore, COPY, str(tmp_path / "out"))
+
+    assert caught.value.code == 1
+    assert "Failed to decompress" in caplog.text
+    assert "Successfully restored" not in caplog.text
+    encrypted_restore.exporter.export.assert_not_called()
+    assert not any(child.name() == "gpg" for child in psutil.Process().children())
+
+
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_tar_rejection(encrypted_restore, tmp_path, caplog, corrupt):
+    """Discard unread GPG output in bounded space and still check the final GPG status."""
+    if corrupt:
+        with (tmp_path / "data.gpg").open("r+b") as ciphertext:
+            ciphertext.truncate(os.fstat(ciphertext.fileno()).st_size - 16)
+
+    tracing = tracemalloc.is_tracing()
+    if not tracing:
+        tracemalloc.start()
+    baseline, _ = tracemalloc.get_traced_memory()
+    tracemalloc.reset_peak()
+    try:
+        if corrupt:
+            with pytest.raises(ModifierException, match="gpg"):
+                restore_from_file(encrypted_restore, COPY, str(tmp_path / "out"))
+        else:
+            restore_from_file(encrypted_restore, COPY, str(tmp_path / "out"))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        if not tracing:
+            tracemalloc.stop()
+
+    assert "exited with code" in caplog.text
+    assert "Successfully restored" not in caplog.text
+    encrypted_restore.exporter.export.assert_not_called()
+    assert peak - baseline < 2 * 1024**2

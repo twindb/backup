@@ -75,9 +75,10 @@ class StreamedProcess:
     Run a command whose standard output the caller reads as a stream.
 
     Use it as a context manager. In the ``with`` block, ``stdout`` is a pipe
-    with the command's standard output. When the block ends, the rest of
-    ``stdout`` is read and discarded unless the caller closed it, the command
-    is waited for, and ``returncode`` and ``stderr`` are set.
+    with the command's standard output. On normal exit, discard unread
+    output in chunks, wait for the command and set ``returncode`` and
+    ``stderr``. If the caller raises, stop and reap the command before
+    releasing its input stream.
 
     The command's standard error goes to an anonymous temporary file, not
     to a pipe. A caller usually reads ``stdout`` to its end before it looks
@@ -130,15 +131,20 @@ class StreamedProcess:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        """Wait for the command and read its stderr, unless the block raised."""
+        """Release the command's pipes before upstream cleanup runs."""
         try:
+            if exc_type is not None:
+                # A failed consumer (e.g. tar) can leave GPG blocked on stdout
+                # while it still holds the read end of the upstream S3 pipe.
+                self._proc.stdout.close()
+                self._proc.kill()
+            elif not self._proc.stdout.closed:
+                # communicate() would buffer the rest of the archive.
+                with self._proc.stdout as output:
+                    while output.read(64 * 1024):
+                        pass
+            self._proc.wait()
             if exc_type is None:
-                if self._proc.stdout.closed:
-                    # The caller closed the stream: nothing is left to read.
-                    # communicate() would read it anyway, with only one pipe.
-                    self._proc.wait()
-                else:
-                    self._proc.communicate()
                 self.returncode = self._proc.returncode
                 self._stderr_file.seek(0)
                 self.stderr = self._stderr_file.read()
