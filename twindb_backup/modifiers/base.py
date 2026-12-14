@@ -31,9 +31,11 @@ class Modifier(object):
         return self._input
 
     @contextmanager
-    def get_stream(self):
+    def get_stream(self, *, check=False):
         """
-        Compress the input stream and return it as the output stream
+        Apply the modifier to the input stream.
+
+        :param check: Raise ModifierException if the modifier exits unsuccessfully.
 
         :return: output stream handle
         """
@@ -41,6 +43,9 @@ class Modifier(object):
             LOG.debug("Running %s", " ".join(self._modifier_cmd))
             with StreamedProcess(self._modifier_cmd, stdin=input_stream) as proc:
                 yield proc.stdout
+
+            if check and proc.returncode:
+                raise ModifierException(f"{self._modifier_cmd[0]} exited with code {proc.returncode}")
 
     @contextmanager
     def revert_stream(self):

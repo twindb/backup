@@ -91,3 +91,27 @@ def test_local_decryption_failure(backup, gpg_config, tmp_path, caplog):
         restore_from_file(config, copy, str(tmp_path / "output"))
     assert "Successfully restored" not in caplog.text
     config.exporter.export.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", ["gpg", "tee"])
+def test_backup_modifier_failure(failure, gpg_config, tmp_path, monkeypatch):
+    """A destination can reach EOF even if encryption or the local write failed."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("socket.gethostname", lambda: "test-host")
+    source = FileSource("input", "daily")
+    (tmp_path / "input").write_bytes(os.urandom(2 * 1024**2))
+    local = tmp_path / "local"
+    if failure == "gpg":
+        gpg_config = SimpleNamespace(keyring=gpg_config.keyring, recipient="missing@example.invalid")
+    else:
+        # A directory at the output filename makes tee fail even when run as root.
+        (local / (source.get_name() + ".gz.gpg")).mkdir(parents=True)
+
+    def consume(stream, _key):
+        with stream as reader:
+            reader.read()
+
+    config = SimpleNamespace(compression=CompressionConfig(), keep_local_path=str(local), gpg=gpg_config)
+    with pytest.raises(ModifierException, match=failure):
+        _backup_stream(config, source, SimpleNamespace(save=consume))
+    assert not list(local.rglob("*.gz"))

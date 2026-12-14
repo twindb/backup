@@ -59,7 +59,7 @@ def _backup_stream(config, src, dst, callbacks=None):
     src.suffix += cmp_modifier.suffix
 
     if config.gpg:
-        stream = Gpg(stream, config.gpg.recipient, config.gpg.keyring).get_stream()
+        stream = Gpg(stream, config.gpg.recipient, config.gpg.keyring).get_stream(check=True)
         src.suffix += ".gpg"
 
     # Retain the exact bytes sent to the destination, including the GPG envelope.
@@ -67,7 +67,7 @@ def _backup_stream(config, src, dst, callbacks=None):
     if config.keep_local_path:
         keep_local_path = config.keep_local_path
         kl_modifier = KeepLocal(stream, osp.join(keep_local_path, name))
-        stream = kl_modifier.get_stream()
+        stream = kl_modifier.get_stream(check=True)
         if callbacks is not None:
             callbacks.append((kl_modifier, {"keep_local_path": keep_local_path, "dst": dst}))
     else:
