@@ -63,16 +63,19 @@ def restore_and_compare(config, copy, tmp_path):
 
 
 def test_encrypted_local_copy(backup, gpg_config, tmp_path):
+    """Restore the retained ciphertext with the private key in GNUPGHOME alone."""
     config, copy = backup(gpg_config)
     restore_and_compare(config, copy, tmp_path)
 
 
 def test_plain_local_copy(backup, tmp_path):
+    """Keep and restore the compressed archive when GPG is disabled."""
     config, copy = backup()
     restore_and_compare(config, copy, tmp_path)
 
 
 def test_missing_local_copy(backup, gpg_config, tmp_path):
+    """Fetch the encrypted archive from the destination on a local miss."""
     config, copy = backup(gpg_config)
     remote = (tmp_path / "local" / copy.key).rename(tmp_path / "remote")
     destination = Mock()
@@ -83,6 +86,7 @@ def test_missing_local_copy(backup, gpg_config, tmp_path):
 
 
 def test_local_decryption_failure(backup, gpg_config, tmp_path, caplog):
+    """Reject truncated ciphertext without fallback or a success report."""
     config, copy = backup(gpg_config)
     with (tmp_path / "local" / copy.key).open("r+b") as archive:
         archive.truncate(os.fstat(archive.fileno()).st_size - 16)
