@@ -184,9 +184,17 @@ It's your responsibility to generate and manage the encryption key.
 
     [gpg]
 
-    keyring = /root/.gnupg/pubring.gpg
-    secret_keyring = /root/.gnupg/secring.gpg
+    keyring = /root/.gnupg/pubring.kbx
     recipient = backupuser@youdomain.com
+
+To restore a backup, the user running the restore must have access to the
+matching private key through their GnuPG home directory (``~/.gnupg`` by
+default, or the directory specified by ``GNUPGHOME``).
+
+You can omit ``secret_keyring`` or leave it empty. `GnuPG 2.1 and later
+<https://gnupg.org/faq/whats-new-in-2.1.html>`_ ignore ``--secret-keyring``.
+For older versions that use a separate secret keyring, set ``secret_keyring``
+in ``[gpg]`` to its path.
 
 
 Retention Policy
