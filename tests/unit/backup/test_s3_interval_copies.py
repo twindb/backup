@@ -17,6 +17,7 @@ MONDAY = "2026-11-02_23_59_59"
 
 
 def key(interval, stamp=MONDAY, source=SOURCE, suffix="gz"):
+    """Build an expected S3 key for one synthetic archive."""
     return f"{HOST}/{interval}/files/{source}-{stamp}.tar.{suffix}"
 
 
@@ -96,7 +97,7 @@ def test_missed_sunday_and_first(bucket):
     assert bucket.events == [("upload", key("daily", tuesday))]
 
 
-def test_scheduled_week_across_new_year(bucket):
+def test_week_across_new_year(bucket):
     """Friday belongs to the prior Sunday's week, but a new month."""
     sunday = "2026-12-27_00_00_00"
     friday = "2027-01-01_12_00_00"
@@ -115,7 +116,8 @@ def test_scheduled_week_across_new_year(bucket):
     ]
 
 
-def test_exact_sources_and_disabled_interval(bucket, tmp_path):
+def test_sources_without_monthly(bucket, tmp_path):
+    """Match overlapping sources exactly and skip the disabled monthly interval."""
     sibling = SOURCE + "-logs"
     (tmp_path / sibling).mkdir()
     unrelated = {
@@ -144,6 +146,7 @@ def test_exact_sources_and_disabled_interval(bucket, tmp_path):
 
 @pytest.mark.parametrize("failed, succeeded", [("monthly", "weekly"), ("weekly", "monthly")])
 def test_retry_only_failed_interval(bucket, failed, succeeded):
+    """Keep the successful copy and retry only the missing interval."""
     older = "2026-10-31_23_59_59"
     settings = "[retention]\ndaily_copies=0\nweekly_copies=1\nmonthly_copies=1\n"
     bucket.objects.update([key("weekly", older), key("monthly", older)])
@@ -161,6 +164,7 @@ def test_retry_only_failed_interval(bucket, failed, succeeded):
 
 
 def test_encrypted_retention(bucket, gpg_config, tmp_path):
+    """Apply remote limits without pruning local siblings or local weeklies."""
     old = "2026-10-25_00_00_00"
     local = tmp_path / "local"
     other = local / key("daily", old, source=SOURCE + "-other")
@@ -192,12 +196,14 @@ def test_encrypted_retention(bucket, gpg_config, tmp_path):
 
 
 @pytest.mark.parametrize("interval", ["hourly", "weekly", "monthly", "yearly"])
-def test_explicit_job_is_still_an_upload(bucket, interval):
+def test_explicit_job_uploads(bucket, interval):
+    """Keep explicit jobs available for archives outside the daily pipeline."""
     bucket.run(interval=interval)
     assert bucket.events == [("upload", key(interval))]
 
 
-def test_failed_upload_does_not_fill_gaps(bucket):
+def test_failed_upload(bucket):
+    """Never use an unverified daily upload as a copy source."""
     bucket.client.head_object.return_value = {}
     with pytest.raises(OperationError):
         bucket.run()
