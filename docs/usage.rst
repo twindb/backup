@@ -179,7 +179,10 @@ A daily object in Glacier Flexible Retrieval or Deep Archive requires
 retrieval before S3 can copy it. Source paths must have distinct archive
 names. For example, ``/srv/a_b`` and ``/srv/a/b`` both become ``_srv_a_b``.
 
-Each new copy triggers remote retention for its own interval. Zero deletes
+Once the current copy exists, TwinDB Backup applies that interval's remote
+retention. If deletion fails, the other interval still runs and the job
+reports failure before daily pruning. The next daily run retries retention
+without duplicating a current copy. Zero deletes
 even the new copy, so use ``run_weekly = no`` or ``run_monthly = no`` to
 skip that interval entirely. If a copy fails, the other interval is still
 attempted. The job reports failure and retains the daily source and the

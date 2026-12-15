@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from botocore.exceptions import BotoCoreError, ClientError
+
 from twindb_backup import LOG, get_files_to_delete
 from twindb_backup.destination.exceptions import S3DestinationError
 from twindb_backup.destination.s3 import S3
@@ -129,11 +131,12 @@ class FileSource(BaseSource):
             try:
                 archives = self._s3_archives(dst, interval)
                 period = _period_start(day, interval)
-                if any(_period_start(date, interval) == period for date in archives.values()):
-                    continue
-                target = dst.copy_file(self.get_name(), interval)
-                _prune([*archives, target], limit, dst.delete)
-            except S3DestinationError as err:
+                if not any(_period_start(date, interval) == period for date in archives.values()):
+                    target = dst.copy_file(self.get_name(), interval)
+                    archives[target] = day
+                # An earlier run may have finished the copy but failed to prune.
+                _prune(archives, limit, dst.delete)
+            except (S3DestinationError, BotoCoreError, ClientError) as err:
                 failures.append(f"{interval}: {err}")
         if failures:
             raise S3DestinationError("; ".join(failures))

@@ -48,6 +48,8 @@ def fixture_bucket(tmp_path, monkeypatch):
     def delete(uri):
         name = uri.removeprefix("s3://test-bucket/")
         events.append(("delete", name))
+        if name == state.fail:
+            raise ClientError({"Error": {"Code": "AccessDenied"}}, "DeleteObject")
         objects.remove(name)
 
     client.upload_fileobj.side_effect = upload
@@ -200,3 +202,27 @@ def test_failed_upload_does_not_fill_gaps(bucket):
     with pytest.raises(OperationError):
         bucket.run()
     assert bucket.events == [("upload", key("daily"))]
+
+
+def test_retry_failed_delete(bucket):
+    """A failed weekly prune must not block monthly or force a second copy on retry."""
+    settings = "[retention]\ndaily_copies=0\nweekly_copies=1\n"
+    older = key("weekly", "2026-10-25_00_00_00")
+    bucket.objects.add(older)
+    bucket.fail = older
+    with pytest.raises(OperationError, match="weekly.*AccessDenied"):
+        bucket.run(settings=settings)
+    assert bucket.objects == {older, key("daily"), key("weekly"), key("monthly")}
+    assert [e for e in bucket.events if e[0] == "delete"] == [("delete", older)]
+
+    bucket.fail = None
+    bucket.events.clear()
+    retry = "2026-11-03_00_00_00"
+    bucket.run(retry, settings)
+    assert bucket.events == [
+        ("upload", key("daily", retry)),
+        ("delete", older),
+        ("delete", key("daily")),
+        ("delete", key("daily", retry)),
+    ]
+    assert bucket.objects == {key("weekly"), key("monthly")}
