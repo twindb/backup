@@ -21,7 +21,7 @@ def _archives(paths, prefix):
     """Index only complete file backup names for this exact host, interval and source."""
     archives = {}
     for path in paths:
-        if path.startswith(prefix) and (match := _ARCHIVE.fullmatch(path[len(prefix) :])):
+        if path.startswith(prefix) and (match := _ARCHIVE.fullmatch(path, len(prefix))):
             try:
                 archives[path] = datetime.strptime(match[1], _TIMESTAMP).date()
             except ValueError:
