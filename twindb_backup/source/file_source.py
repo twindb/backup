@@ -43,9 +43,8 @@ class FileSource(BaseSource):
     @contextmanager
     def get_stream(self):
         """
-        Get a PIPE handler with content of the source
-
-        :return:
+        Yield the tar archive. GNU tar status 1 warns that files may have
+        changed during creation, but the streamed backup is kept.
         """
         cmd = ["tar", "cf", "-"]
         if self._tar_options:
@@ -56,7 +55,11 @@ class FileSource(BaseSource):
             with StreamedProcess(cmd) as proc:
                 yield proc.stdout
 
-            if proc.returncode:
+            if proc.returncode == 1:
+                LOG.warning(
+                    "tar exited with status 1 while backing up %s: %s", self.path, proc.stderr or "no diagnostics"
+                )
+            elif proc.returncode:
                 LOG.error("Failed to read from %s: %s", self.path, proc.stderr)
                 exit(1)
             else:
