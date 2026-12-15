@@ -1,9 +1,6 @@
-"""
-An SSH server on 127.0.0.1 for SshClient tests.
+"""An SSH server on 127.0.0.1 for SshClient tests, so they can check what a remote command really received."""
 
-paramiko serves the connection and runs each exec request with bash, so a test
-can check what a remote command such as ``cat - > file`` really received.
-"""
+# paramiko serves the connection and runs each exec request, such as ``cat - > file``, with bash.
 
 import shutil
 import socket
@@ -28,23 +25,23 @@ def _write_key(path):
     return paramiko.Ed25519Key.from_private_key_file(str(path))
 
 
-class _Server(paramiko.ServerInterface):  # pylint: disable=unused-argument
+class _Server(paramiko.ServerInterface):
     """Accept one client key and run exec requests with bash. paramiko fixes the method signatures."""
 
     def __init__(self, client_key):
         self._client_key = client_key
 
-    def check_channel_request(self, kind, chanid):
+    def check_channel_request(self, kind, chanid):  # pylint: disable=unused-argument
         """Allow session channels only."""
         if kind == "session":
             return paramiko.OPEN_SUCCEEDED
         return paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
 
-    def get_allowed_auths(self, username):
+    def get_allowed_auths(self, username):  # pylint: disable=unused-argument
         """Offer public key authentication only."""
         return "publickey"
 
-    def check_auth_publickey(self, username, key):
+    def check_auth_publickey(self, username, key):  # pylint: disable=unused-argument
         """Accept the fixture's client key, whatever the user name."""
         return paramiko.AUTH_SUCCESSFUL if key == self._client_key else paramiko.AUTH_FAILED
 
