@@ -43,7 +43,7 @@ twindb-backup = "twindb_backup.cli:main"
 
 [dependency-groups]
 dev = [
-    "black ~= 24.3",
+    "black ~= 26.12",
     "bumpversion ~= 0.6",
     "docker ~= 7.1",
     "isort ~= 5.10",
