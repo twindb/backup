@@ -58,22 +58,21 @@ def _backup_stream(config, src, dst, callbacks=None):
     stream = cmp_modifier.get_stream()
     src.suffix += cmp_modifier.suffix
 
-    # KeepLocal modifier
+    if config.gpg:
+        stream = Gpg(stream, config.gpg.recipient, config.gpg.keyring).get_stream(check=True)
+        src.suffix += ".gpg"
+
+    # Retain the exact bytes sent to the destination, including the GPG envelope.
+    name = src.get_name()
     if config.keep_local_path:
         keep_local_path = config.keep_local_path
-        kl_modifier = KeepLocal(stream, osp.join(keep_local_path, src.get_name()))
-        stream = kl_modifier.get_stream()
+        kl_modifier = KeepLocal(stream, osp.join(keep_local_path, name))
+        stream = kl_modifier.get_stream(check=True)
         if callbacks is not None:
             callbacks.append((kl_modifier, {"keep_local_path": keep_local_path, "dst": dst}))
     else:
         LOG.debug("keep_local_path is not present in the config file")
-    # GPG modifier
-    if config.gpg:
-        gpg_modifier = Gpg(stream, config.gpg.recipient, config.gpg.keyring)
-
-        stream = gpg_modifier.get_stream()
-        src.suffix += ".gpg"
-    dst.save(stream, src.get_name())
+    dst.save(stream, name)
 
 
 def backup_files(run_type, config: TwinDBBackupConfig):

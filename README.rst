@@ -92,7 +92,7 @@ Features
 - Azure Blob Storage
 - Google Cloud Storage
 - Remote SSH server
-- Optional local copy
+- Optional local copy with the same encryption as the uploaded backup
 
 
 Other features:

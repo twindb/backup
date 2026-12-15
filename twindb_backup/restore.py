@@ -321,17 +321,15 @@ def restore_from_mysql(
     LOG.debug("Server vendor: %s", copy.server_vendor)
     mkdir_p(dst_dir)
 
-    dst = None
     restore_start = time.time()
     keep_local_path = twindb_config.keep_local_path
-    if keep_local_path and osp.exists(osp.join(keep_local_path, copy.key)):
-        dst = Local(twindb_config.keep_local_path)
-
-    if not dst:
+    local_hit = keep_local_path and osp.exists(osp.join(keep_local_path, copy.key))
+    hostname = hostname or copy.host
+    if local_hit:
+        dst = Local(keep_local_path)
+    else:
         if not hostname:
-            hostname = copy.host
-            if not hostname:
-                raise DestinationError(f"Failed to get hostname from {copy}")
+            raise DestinationError(f"Failed to get hostname from {copy}")
         dst = twindb_config.destination(backup_source=hostname)
 
     key = copy.key
@@ -361,26 +359,30 @@ def restore_from_mysql(
 
     else:
         full_copy = status.candidate_parent(copy.run_type)
-        full_stream = dst.get_stream(full_copy)
         LOG.debug("Full parent copy is %s", full_copy.key)
         cache_key = os.path.basename(full_copy.key)
 
-        if cache:
-            if cache_key in cache:
-                # restore from cache
-                cache.restore_in(cache_key, dst_dir)
-            else:
+        if cache and cache_key in cache:
+            cache.restore_in(cache_key, dst_dir)
+        else:
+            # A retained incremental can outlive its local parent, or the
+            # parent may predate local encryption and have a different key.
+            parent_dst = dst
+            if local_hit and not osp.exists(osp.join(keep_local_path, full_copy.key)):
+                parent_dst = twindb_config.destination(backup_source=hostname)
+            full_stream = parent_dst.get_stream(full_copy)
+            if cache:
                 restore_from_mysql_full(full_stream, dst_dir, twindb_config, redo_only=True)
                 cache.add(dst_dir, cache_key)
-        else:
-            restore_from_mysql_full(
-                full_stream,
-                dst_dir,
-                twindb_config,
-                redo_only=True,
-                xtrabackup_binary=copy.xtrabackup_binary,
-                xbstream_binary=copy.xbstream_binary,
-            )
+            else:
+                restore_from_mysql_full(
+                    full_stream,
+                    dst_dir,
+                    twindb_config,
+                    redo_only=True,
+                    xtrabackup_binary=copy.xtrabackup_binary,
+                    xbstream_binary=copy.xbstream_binary,
+                )
         restore_from_mysql_incremental(
             stream,
             dst_dir,
@@ -446,24 +448,23 @@ def restore_from_file(twindb_config, copy, dst_dir):
     keep_local_path = twindb_config.keep_local_path
 
     if keep_local_path and os.path.exists(osp.join(keep_local_path, copy.key)):
-        dst = Local(osp.join(keep_local_path, copy.key))
-        stream = dst.get_stream(copy)
+        dst = Local(keep_local_path)
     else:
         dst = twindb_config.destination()
-        stream = dst.get_stream(copy)
 
-        # GPG modifier
-        if twindb_config.gpg:
-            gpg = Gpg(
-                stream,
-                twindb_config.gpg.recipient,
-                twindb_config.gpg.keyring,
-                secret_keyring=twindb_config.gpg.secret_keyring,
-            )
-            LOG.debug("Decrypting stream")
-            stream = gpg.revert_stream()
-        else:
-            LOG.debug("Not decrypting the stream")
+    stream = dst.get_stream(copy)
+    # GPG modifier
+    if twindb_config.gpg:
+        gpg = Gpg(
+            stream,
+            twindb_config.gpg.recipient,
+            twindb_config.gpg.keyring,
+            secret_keyring=twindb_config.gpg.secret_keyring,
+        )
+        LOG.debug("Decrypting stream")
+        stream = gpg.revert_stream()
+    else:
+        LOG.debug("Not decrypting the stream")
 
     with stream as handler:
         try:

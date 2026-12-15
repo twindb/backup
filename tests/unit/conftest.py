@@ -1,13 +1,16 @@
 """Fixtures for the unit tests."""
 
 import os
+import shutil
 import signal
+import subprocess  # nosec B404 - only disposable GnuPG fixtures
 import sys
 import threading
 
 import pytest
 
 from twindb_backup import LOG, setup_logging
+from twindb_backup.configuration.gpg import GPGConfig
 
 setup_logging(LOG, debug=True)
 
@@ -174,3 +177,37 @@ weekly_copies=4
 monthly_copies=12
 yearly_copies=3
 """
+
+
+@pytest.fixture(name="gpg_config")
+def fixture_gpg_config(tmp_path, monkeypatch):
+    """Use a disposable encryption key and the default secret key store in a private home."""
+    gpg = shutil.which("gpg")
+    gpgconf = shutil.which("gpgconf")
+    if not gpg or not gpgconf:
+        pytest.skip("GnuPG is required to test the encrypted pipeline")
+
+    home = tmp_path / "gnupg"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("GNUPGHOME", str(home))
+    recipient = "restore@example.invalid"
+    settings = GPGConfig(recipient=recipient, keyring=str(home / "pubring.kbx"))
+    try:
+        subprocess.run(  # nosec B603 - local fixture in a disposable GnuPG home
+            [
+                gpg,
+                "--batch",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase",
+                "",
+                "--quick-generate-key",
+                recipient,
+                "rsa2048",
+                "encr",
+            ],
+            check=True,
+        )
+        yield settings
+    finally:
+        subprocess.run([gpgconf, "--kill", "gpg-agent"], check=True)  # nosec B603 - fixture agent only
