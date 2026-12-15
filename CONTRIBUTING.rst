@@ -67,12 +67,15 @@ Ready to contribute? Here's how to set up TwinDB Backup for local development.
 
     $ git clone git@github.com:your_name_here/backup.git twindb_backup
 
-3. Install your local copy into a virtualenv:
+3. Use Python 3.15 for development, as in ``.python-version`` and CI.
+   TwinDB Backup itself requires Python 3.11.5 or newer, but the development
+   dependencies include Sphinx 9.2.0, which requires Python 3.13 or newer.
 
 .. code-block:: console
 
-    $ make virtualenv
-    $ source env/bin/activate
+    $ cd twindb_backup
+    $ python3.15 -m venv ~/.virtualenvs/twindb-backup
+    $ source ~/.virtualenvs/twindb-backup/bin/activate
     $ make bootstrap
 
 4. Create a branch for local development:
@@ -110,4 +113,4 @@ Before you submit a pull request, check that it meets these guidelines:
 - If the pull request adds functionality, the docs should be updated.
   Put your new functionality into a function with a docstring, and add the feature to the list in ``README.rst``.
 - The pull request should work for Python 3.15, which CI and the documented install use.
-- Check https://travis-ci.com/twindb/backup/pull_requests and make sure that the tests pass.
+- Check that the Tests workflow passes on your pull request in GitHub Actions.

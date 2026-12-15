@@ -6,9 +6,10 @@
 Installation
 ============
 
-**TwinDB Backup** runs from a Python virtual environment, on Python 3.15,
-on any Linux that `uv <https://docs.astral.sh/uv/>`_ supports.
-uv installs that Python for you, so the system's own Python doesn't matter.
+**TwinDB Backup** requires Python 3.11.5 or newer on Linux.
+The installation below uses Python 3.15, the version used for development
+and CI. `uv <https://docs.astral.sh/uv/>`_ installs it in a virtual
+environment independently of the system Python.
 
 Releases up to 3.3.0 shipped as DEB/RPM packages for Ubuntu and CentOS instead,
 from the `Releases <https://github.com/twindb/backup/releases>`_.
