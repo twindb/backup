@@ -21,6 +21,7 @@ from twindb_backup import LOG
 from twindb_backup.destination.base_destination import BaseDestination
 from twindb_backup.destination.exceptions import FileNotFound, S3DestinationError
 from twindb_backup.exceptions import OperationError
+from twindb_backup.modifiers.exceptions import ModifierException
 
 S3_CONNECT_TIMEOUT = 60
 S3_READ_TIMEOUT = 600
@@ -241,19 +242,26 @@ class S3(BaseDestination):
             raise
 
         try:
-            yield read_fd
-        finally:
-            # Threads share descriptors. Only the worker closes write_fd after
-            # start, and we must release a blocked write before joining it.
-            os.close(read_fd)
-            stopped.set()
-            worker.join()
+            try:
+                yield read_fd
+            finally:
+                # Threads share descriptors. Only the worker closes write_fd after
+                # start, and we must release a blocked write before joining it.
+                os.close(read_fd)
+                stopped.set()
+                worker.join()
+        except ModifierException:
+            # GPG or decompression can fail on EOF after a failed S3 request.
+            # Keep the consumer error if the worker only saw a closed pipe.
+            if error is None or isinstance(error, _ReaderClosed):
+                raise
 
-        # A consumer exception already propagated through the finally block.
         if isinstance(error, _ReaderClosed):
             return
+        if isinstance(error, S3DestinationError):
+            raise error
         if error is not None:
-            raise S3DestinationError(f"Failed to download {path}") from error
+            raise S3DestinationError(f"Failed to download {path}: {error}") from error
         LOG.debug("Successfully streamed %s", path)
 
     def _download_object(self, key, output, stopped):
@@ -266,12 +274,20 @@ class S3(BaseDestination):
                 self.s3_client.download_fileobj(self._bucket, key, output, Config=config)
                 return
             except (ClientError, RetriesExceededError) as err:
+                self._check_archive_error(err, key)
                 if output.started or attempt == 9:
                     raise
                 delay = 2 ** (attempt + 1)
                 LOG.warning("%s. Will retry in %d seconds.", err, delay)
                 if stopped.wait(delay):
                     raise
+
+    def _check_archive_error(self, err, key):
+        """An archived object needs retrieval, not another download attempt."""
+        if isinstance(err, ClientError) and err.response.get("Error", {}).get("Code") == "InvalidObjectState":
+            raise S3DestinationError(
+                f"{self.remote_path}/{key} is archived. Request a Glacier restore, wait for completion and retry."
+            ) from err
 
     @staticmethod
     def get_transfer_config():
@@ -512,6 +528,7 @@ class S3(BaseDestination):
                 content = response["Body"].read()
                 return content
             except ClientError as err:
+                self._check_archive_error(err, path)
                 LOG.warning("Failed to read s3://%s/%s", self._bucket, path)
                 LOG.warning(err)
                 LOG.info("Will try again in %d seconds", sleep_time)

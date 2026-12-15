@@ -16,9 +16,13 @@ import psutil
 import pytest
 from botocore.exceptions import ClientError
 from botocore.stub import Stubber
+from click.testing import CliRunner
 from s3transfer.exceptions import RetriesExceededError
 
+from twindb_backup import LOG
+from twindb_backup.cli import main
 from twindb_backup.destination.exceptions import S3DestinationError
+from twindb_backup.destination.s3 import S3
 from twindb_backup.modifiers.exceptions import ModifierException
 from twindb_backup.restore import restore_from_file
 
@@ -291,3 +295,60 @@ def test_tar_rejection(encrypted_restore, tmp_path, caplog, corrupt):
     assert "Successfully restored" not in caplog.text
     encrypted_restore.exporter.export.assert_not_called()
     assert peak - baseline < 2 * 1024**2
+
+
+@pytest.mark.parametrize("encrypted", [False, True])
+def test_archived_cli(destination, backoff, tmp_path, request, encrypted):
+    """An empty pipe can fail tar and GPG. The CLI must explain the S3 error."""
+    key = "host/monthly/files/data.tar.gz" + (".gpg" if encrypted else "")
+    cfg = tmp_path / "backup.cfg"
+    settings = (
+        "[destination]\nbackup_destination=s3\n"
+        "[s3]\nbucket=test-bucket\naws_access_key_id=test\naws_secret_access_key=test\n"
+    )
+    if encrypted:
+        gpg_config = request.getfixturevalue("gpg_config")
+        settings += f"[gpg]\nkeyring={gpg_config.keyring}\nrecipient={gpg_config.recipient}\n"
+    cfg.write_text(settings)
+    args = ["--config", str(cfg), "restore", "file", key, "--dst", str(tmp_path / "out")]
+    target = {"Bucket": destination.bucket, "Key": key}
+    with Stubber(destination.s3_client) as stub:
+        stub.add_response("head_object", {"ContentLength": 42, "StorageClass": "DEEP_ARCHIVE"}, target)
+        stub.add_client_error("get_object", "InvalidObjectState", http_status_code=403, expected_params=target)
+        with patch.object(S3, "setup_s3_client", return_value=destination.s3_client), patch.object(LOG, "handlers"):
+            result = CliRunner().invoke(main, args)
+        stub.assert_no_pending_responses()
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert f"s3://test-bucket/{key}" in result.output
+    assert "request a glacier restore" in result.output.lower()
+    assert "wait for completion" in result.output.lower()
+    assert "retry" in result.output.lower()
+    assert "Successfully restored" not in result.output
+    backoff.assert_not_called()
+
+
+def test_retrieved_archive_streams(destination, backoff):
+    """StorageClass remains DEEP_ARCHIVE even when a temporary copy is available."""
+    target = {"Bucket": destination.bucket, "Key": COPY.key}
+    metadata = {"ContentLength": 4, "StorageClass": "DEEP_ARCHIVE", "Restore": 'ongoing-request="false"'}
+    with Stubber(destination.s3_client) as stub:
+        stub.add_response("head_object", metadata, target)
+        stub.add_response("get_object", {"Body": BytesIO(b"data")}, target)
+        with destination.get_stream(COPY) as read_fd:
+            assert os.read(read_fd, 4) == b"data"
+        stub.assert_no_pending_responses()
+    backoff.assert_not_called()
+
+
+def test_access_denied_is_not_an_archive(destination, backoff):
+    failure = ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+    destination.s3_client.download_fileobj = Mock(side_effect=failure)
+    with pytest.raises(S3DestinationError) as caught:
+        with destination.get_stream(COPY) as read_fd:
+            assert os.read(read_fd, 1) == b""
+    assert caught.value.__cause__ is failure
+    assert "AccessDenied" in str(caught.value)
+    assert "Glacier" not in str(caught.value)
+    assert backoff.call_count == 9
