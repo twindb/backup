@@ -95,6 +95,58 @@ In the ``[s3]`` section you specify Amazon credentials as well as an S3 bucket w
     AWS_DEFAULT_REGION = us-east-1
     BUCKET = twindb-backups
 
+Set ``<interval>_storage_class`` in ``[s3]`` to choose a storage class for new
+file and MySQL backups. Use the S3 class name, such as ``STANDARD_IA`` or
+``DEEP_ARCHIVE``. Omit the option to use the S3 default (Standard).
+Status files and binary logs use the default. Existing objects stay in
+their current storage class.
+
+Keep every monthly backup in Glacier Deep Archive
+-------------------------------------------------
+
+This example keeps the latest seven daily and four weekly backups in
+Standard and all monthly backups in Deep Archive. Replace the source path,
+bucket and credential placeholders before use.
+
+.. code-block:: ini
+
+    [source]
+    backup_dirs = /srv/example
+    backup_mysql = no
+
+    [destination]
+    backup_destination = s3
+
+    [s3]
+    AWS_ACCESS_KEY_ID = XXXXX
+    AWS_SECRET_ACCESS_KEY = YYYYY
+    AWS_DEFAULT_REGION = us-east-1
+    BUCKET = example-backups
+    monthly_storage_class = DEEP_ARCHIVE
+
+    [intervals]
+    run_hourly = no
+    run_daily = yes
+    run_weekly = yes
+    run_monthly = yes
+    run_yearly = no
+
+    [retention]
+    daily_copies = 7
+    weekly_copies = 4
+    monthly_copies = all
+
+TwinDB Backup verifies the upload using object metadata. If S3 reports
+that a copy is archived during a restore, the command exits with an error
+and prints the object URI. In the S3 console, select that object and
+request a Glacier restore. Choose a retrieval period long enough for the
+recovery. Wait for retrieval to finish, then retry the same TwinDB Backup
+restore command while the temporary copy is available. For an incremental
+MySQL backup, the full parent may also need retrieval.
+
+TwinDB Backup does not start retrieval or change bucket lifecycle rules.
+Check those rules separately if you want to keep objects indefinitely.
+
 Azure Blob Storage
 ~~~~~~~~~~~~~~~~~~~~
 
@@ -224,7 +276,12 @@ in ``[gpg]`` to its path.
 Retention Policy
 ~~~~~~~~~~~~~~~~
 
-In ``[retention]`` section you specify how many copies you want to keep on the remote storage (s3 or ssh).
+Use ``[retention]`` for remote copies and ``[retention_local]`` for local
+copies. Each interval in each section has its own limit. A positive count
+keeps the newest copies up to that count. **Zero deletes every copy** of
+that interval. Set the count to ``all`` (case insensitive) to skip deletion.
+Invalid values, including negative counts, stop pruning before either
+policy deletes files. Omitted limits in either section use these defaults.
 
 .. code-block:: ini
 
