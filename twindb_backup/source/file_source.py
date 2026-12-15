@@ -2,12 +2,45 @@
 """
 Module defines File source class for backing up local directories.
 """
-import shlex
+import re
 from contextlib import contextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
 
 from twindb_backup import LOG, get_files_to_delete
+from twindb_backup.destination.exceptions import S3DestinationError
+from twindb_backup.destination.s3 import S3
 from twindb_backup.source.base_source import BaseSource
 from twindb_backup.util import StreamedProcess
+
+_TIMESTAMP = "%Y-%m-%d_%H_%M_%S"
+_ARCHIVE = re.compile(r"(\d{4}-\d\d-\d\d_\d\d_\d\d_\d\d)\.tar\.(?:gz|bz2?)(?:\.gpg)?")
+
+
+def _archives(paths, prefix):
+    """Index only complete file backup names for this exact host, interval and source."""
+    archives = {}
+    for path in paths:
+        if path.startswith(prefix) and (match := _ARCHIVE.fullmatch(path[len(prefix) :])):
+            try:
+                archives[path] = datetime.strptime(match[1], _TIMESTAMP).date()
+            except ValueError:
+                LOG.debug("Ignoring invalid backup timestamp in %s", path)
+    return archives
+
+
+def _period_start(day, interval):
+    """Use the host-local date in the key and cron's Sunday start of week."""
+    if interval == "weekly":
+        return day - timedelta(days=day.isoweekday() % 7)
+    return day.replace(day=1)
+
+
+def _prune(paths, limit, delete):
+    """Prune this source only, oldest timestamp first."""
+    for path in get_files_to_delete(sorted(paths), limit):
+        LOG.debug("Deleting %s", path)
+        delete(path)
 
 
 class FileSource(BaseSource):
@@ -80,20 +113,42 @@ class FileSource(BaseSource):
     def _sanitize_filename(self):
         return self.path.rstrip("/").replace("/", "_")
 
+    def _s3_archives(self, dst, interval):
+        prefix = f"{dst.remote_path}/{self.host}/{interval}/files/{self._sanitize_filename()}-"
+        return _archives(dst.list_files(prefix), prefix)
+
+    def copy_missing_intervals(self, dst, config):
+        """Fill enabled S3 periods independently before daily retention can remove the upload."""
+        day = datetime.strptime(self._created_at, _TIMESTAMP).date()
+        intervals = config.run_intervals
+        failures = []
+        for interval in ("weekly", "monthly"):
+            if not getattr(intervals, interval):
+                continue
+            limit = getattr(config.retention, interval)
+            try:
+                archives = self._s3_archives(dst, interval)
+                period = _period_start(day, interval)
+                if any(_period_start(date, interval) == period for date in archives.values()):
+                    continue
+                target = dst.copy_file(self.get_name(), interval)
+                _prune([*archives, target], limit, dst.delete)
+            except S3DestinationError as err:
+                failures.append(f"{interval}: {err}")
+        if failures:
+            raise S3DestinationError("; ".join(failures))
+
     def apply_retention_policy(self, dst, config, run_type):
-        """Apply retention policy"""
-        prefix = "{remote_path}/{prefix}/files/{file}".format(
-            remote_path=dst.remote_path,
-            prefix=self.get_prefix(),
-            file=self._sanitize_filename(),
-        )
-        keep_copies = getattr(config.retention, run_type)
-
-        backups_list = dst.list_files(prefix)
-
-        LOG.debug("Remote copies: %r", backups_list)
-        for backup_copy in get_files_to_delete(backups_list, keep_copies):
-            LOG.debug("Deleting remote file %s", backup_copy)
-            dst.delete(backup_copy)
-
-        self._delete_local_files(self._sanitize_filename(), config)
+        """Apply remote and local retention to the explicitly uploaded interval."""
+        limit = getattr(config.retention, run_type)
+        filename = self._sanitize_filename()
+        if isinstance(dst, S3):
+            _prune(self._s3_archives(dst, run_type), limit, dst.delete)
+            if config.keep_local_path:
+                directory = Path(config.keep_local_path) / self.get_prefix() / "files"
+                paths = _archives(map(str, directory.iterdir()), str(directory / f"{filename}-"))
+                _prune(paths, getattr(config.retention_local, run_type), lambda path: Path(path).unlink())
+        else:
+            prefix = f"{dst.remote_path}/{self.get_prefix()}/files/{filename}"
+            _prune(dst.list_files(prefix), limit, dst.delete)
+            self._delete_local_files(filename, config)
