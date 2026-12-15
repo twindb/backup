@@ -74,7 +74,8 @@ Features
 - MySQL full and incremental backups
 - Zero seconds Recovery Point Objective (RPO) with MySQL binary log backups
 - Percona Xtradb Cluster backups
-- Files/directories backups
+- File and directory backups that continue with a warning when GNU tar exits
+  with status 1 during archive creation
 - Backups verification
 - Backups monitoring and alerting:
     - Recovery Time Objective (RTO)

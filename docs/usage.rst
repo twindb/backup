@@ -40,6 +40,12 @@ Personally, I added it to skip files ``.gitignore`` would ignore.
     backup_dirs = /etc /root /home "/path/to/important files"
     tar_options = --exclude-vcs-ignores
 
+If GNU tar exits with status 1 while creating an archive, TwinDB Backup keeps
+the archive, logs a warning with the source directory and any tar diagnostics,
+and continues with the next directory. Check the warning before relying on
+the copy. A file that changed or vanished during the backup may be incomplete
+or missing from the archive. A tar exit status of 2 or higher stops the run.
+
 
 Backup Destination
 ~~~~~~~~~~~~~~~~~~
