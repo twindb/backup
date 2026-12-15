@@ -10,11 +10,14 @@ build:
     tools:
         python: "3.14"
 
-# Requirements to build the docs
+# Read the Docs runs "uv sync --group docs" with uv.lock in a uv virtual environment.
+# It installs TwinDB Backup, which autodoc imports, and Sphinx from the docs group.
 python:
     install:
-        - requirements: "requirements.txt"
-        - requirements: "requirements_dev.txt"
+        - method: "uv"
+          command: "sync"
+          groups:
+              - "docs"
 
 # Build documentation in the docs/ directory with Sphinx
 sphinx:
