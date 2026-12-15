@@ -152,17 +152,30 @@ class SshClient(object):
         """
         Get remote stdin, stdout and stderr handler
 
+        When the with block ends, the command's stdin is closed, so the
+        command reads to the end of its input, and the method waits for
+        the command to exit before it closes the connection. A caller that
+        reads stdout must read it to the end.
+
         :param cmd: Command for execution
         :type cmd: str
         :return: Remote stdin, stdout and stderr handler
         :rtype: tuple(generator, generator, generator)
-        :raise SshDestinationError: if any error
+        :raise SshClientException: if any error, or if the command exits with a non-zero code
         """
         try:
             with self._shell() as shell:
                 LOG.debug("Try to get remote handlers: %s", cmd)
                 stdin_, stdout_, stderr_ = shell.exec_command(cmd)
                 yield stdin_, stdout_, stderr_
+                # Closing stdin sends EOF. Without it and the wait, closing the
+                # connection cut off input still on its way to the command.
+                stdin_.close()
+                exit_code = stdout_.channel.recv_exit_status()
+                if exit_code != 0:
+                    LOG.error("Failed to execute %s", cmd)
+                    LOG.error("stderr: %s", stderr_.read().decode("utf-8", "replace"))
+                    raise SshClientException(f"{cmd} exited with code {exit_code}")
 
         except SSHException as err:
             LOG.error("Failed to execute %s", cmd)
