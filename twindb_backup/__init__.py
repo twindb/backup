@@ -44,6 +44,7 @@ __version__ = "3.3.0"
 STATUS_FORMAT_VERSION = 1
 LOCK_FILE = "/var/run/twindb-backup.lock"
 LOG_FILE = "/var/log/twindb-backup-measures.log"
+KEEP_ALL = "all"
 INTERVALS = ["hourly", "daily", "weekly", "monthly", "yearly"]
 MEDIA_TYPES = ["files", "mysql", "binlog"]
 XTRABACKUP_BINARY = "xtrabackup"
@@ -114,11 +115,15 @@ def get_files_to_delete(all_files, keep_copies):
 
     :param all_files: list of strings
     :type all_files: list
-    :param keep_copies: number of copied to keep
-    :type keep_copies: int
+    :param keep_copies: non-negative count or "all"
+    :type keep_copies: int or str
     :return: list of strings (files) to delete
     :rtype: list
     """
+    if keep_copies == KEEP_ALL:
+        return []
+    if isinstance(keep_copies, bool) or not isinstance(keep_copies, int) or keep_copies < 0:
+        raise ValueError("Expected a non-negative copy count or 'all'")
     LOG.debug("Retain %d files", keep_copies)
     if keep_copies == 0:
         return all_files
@@ -131,8 +136,8 @@ def delete_local_files(dir_backups, keep_copies):
 
     :param dir_backups: directory with backup copies
     :type dir_backups: str
-    :param keep_copies: how many to keep
-    :type keep_copies: int
+    :param keep_copies: how many to keep or "all"
+    :type keep_copies: int or str
     :return: None
 
     """

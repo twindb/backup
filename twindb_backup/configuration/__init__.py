@@ -4,9 +4,10 @@ Module to process configuration file.
 """
 import socket
 from configparser import ConfigParser, NoOptionError, NoSectionError
+from functools import cached_property
 from shlex import split
 
-from twindb_backup import INTERVALS, LOG
+from twindb_backup import INTERVALS, KEEP_ALL, LOG
 from twindb_backup.configuration.compression import CompressionConfig
 from twindb_backup.configuration.destinations.az import AZConfig
 from twindb_backup.configuration.destinations.gcs import GCSConfig
@@ -38,13 +39,19 @@ class TwinDBBackupConfig:
         self.__cfg.read(self._config_file)
         self.__mysql = None
 
+    @cached_property
+    def _retention_policies(self):
+        # Both sources prune remote copies first. Validate both sections before
+        # either can remove a file, without requiring valid retention to restore.
+        return {section: self._retention(section) for section in ("retention", "retention_local")}
+
     @property
     def retention(self):
         """
         :return: Remote retention policy.
         :rtype: RetentionPolicy
         """
-        return self._retention("retention")
+        return self._retention_policies["retention"]
 
     @property
     def retention_local(self):
@@ -52,7 +59,7 @@ class TwinDBBackupConfig:
         :return: Local retention policy.
         :rtype: RetentionPolicy
         """
-        return self._retention("retention_local")
+        return self._retention_policies["retention_local"]
 
     @property
     def run_intervals(self):
@@ -270,7 +277,15 @@ class TwinDBBackupConfig:
         for i in INTERVALS:
             option = f"{i}_copies"
             try:
-                kwargs[i] = self.__cfg.getint(section, option)
+                value = self.__cfg.get(section, option)
+                if value.lower() == KEEP_ALL:
+                    kwargs[i] = KEEP_ALL
+                else:
+                    kwargs[i] = int(value)
+                    if kwargs[i] < 0:
+                        raise ValueError
+            except ValueError as err:
+                raise ConfigurationError(f"[{section}] {option} must be a non-negative integer or 'all'") from err
             except (NoOptionError, NoSectionError):
                 LOG.warning("Option %s is not defined in section %s", option, section)
         return RetentionPolicy(**kwargs)
