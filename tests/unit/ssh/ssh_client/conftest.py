@@ -1,17 +1,21 @@
-"""An SSH server on 127.0.0.1 for SshClient tests.
+"""
+An SSH server on 127.0.0.1 for SshClient tests.
 
 paramiko serves the connection and runs each exec request with bash, so a test
 can check what a remote command such as ``cat - > file`` really received.
 """
 
+import shutil
 import socket
-import subprocess
+import subprocess  # nosec B404 - runs the tests' own commands for a server on 127.0.0.1
 import threading
 
 import paramiko
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
+
+BASH = shutil.which("bash")
 
 
 def _write_key(path):
@@ -24,68 +28,79 @@ def _write_key(path):
     return paramiko.Ed25519Key.from_private_key_file(str(path))
 
 
-class _Server(paramiko.ServerInterface):
-    """Accept one client key and run exec requests with bash."""
+class _Server(paramiko.ServerInterface):  # pylint: disable=unused-argument
+    """Accept one client key and run exec requests with bash. paramiko fixes the method signatures."""
 
     def __init__(self, client_key):
         self._client_key = client_key
 
     def check_channel_request(self, kind, chanid):
+        """Allow session channels only."""
         if kind == "session":
             return paramiko.OPEN_SUCCEEDED
         return paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
 
     def get_allowed_auths(self, username):
+        """Offer public key authentication only."""
         return "publickey"
 
     def check_auth_publickey(self, username, key):
+        """Accept the fixture's client key, whatever the user name."""
         return paramiko.AUTH_SUCCESSFUL if key == self._client_key else paramiko.AUTH_FAILED
 
     def check_channel_exec_request(self, channel, command):
+        """Run the command in the background and accept the request."""
         threading.Thread(target=_run, args=(channel, command.decode()), daemon=True).start()
         return True
 
 
 def _run(channel, command):
     """Run command with the channel as its stdin, stdout and stderr, then send its exit code."""
-    with subprocess.Popen(
-        ["bash", "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    ) as proc:
+    exit_code = -1
+    try:
+        with subprocess.Popen(  # nosec B603 - the tests' own commands, for a server on 127.0.0.1
+            [BASH, "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ) as proc:
 
-        def feed_stdin():
-            try:
-                while True:
-                    data = channel.recv(65536)
-                    if not data:
-                        break
-                    proc.stdin.write(data)
-            except (OSError, EOFError, ValueError, paramiko.SSHException):
-                pass
-            finally:
+            def feed_stdin():
                 try:
-                    proc.stdin.close()
-                except OSError:
+                    while True:
+                        data = channel.recv(65536)
+                        if not data:
+                            break
+                        proc.stdin.write(data)
+                        proc.stdin.flush()
+                except (OSError, EOFError, ValueError, paramiko.SSHException):
+                    pass
+                finally:
+                    try:
+                        proc.stdin.close()
+                    except (OSError, ValueError):
+                        pass
+
+            def forward(stream, send):
+                try:
+                    for chunk in iter(lambda: stream.read1(65536), b""):
+                        send(chunk)
+                except (OSError, EOFError, paramiko.SSHException):
                     pass
 
-        def forward(stream, send):
-            try:
-                for chunk in iter(lambda: stream.read1(65536), b""):
-                    send(chunk)
-            except (OSError, EOFError, paramiko.SSHException):
-                pass
-
-        stdin_thread = threading.Thread(target=feed_stdin, daemon=True)
-        stderr_thread = threading.Thread(target=forward, args=(proc.stderr, channel.sendall_stderr), daemon=True)
-        stdin_thread.start()
-        stderr_thread.start()
-        forward(proc.stdout, channel.sendall)
-        stderr_thread.join()
-        exit_code = proc.wait()
-    try:
-        channel.send_exit_status(exit_code)
-        channel.close()
-    except (OSError, EOFError, paramiko.SSHException):
+            stdin_thread = threading.Thread(target=feed_stdin, daemon=True)
+            stderr_thread = threading.Thread(target=forward, args=(proc.stderr, channel.sendall_stderr), daemon=True)
+            stdin_thread.start()
+            stderr_thread.start()
+            forward(proc.stdout, channel.sendall)
+            stderr_thread.join()
+            exit_code = proc.wait()
+    except (OSError, ValueError):
+        # A command that exits without reading its input makes closing its stdin fail.
         pass
+    finally:
+        try:
+            channel.send_exit_status(exit_code)
+            channel.close()
+        except (OSError, EOFError, paramiko.SSHException):
+            pass
 
 
 @pytest.fixture(name="ssh_server")
