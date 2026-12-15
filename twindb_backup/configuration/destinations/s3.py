@@ -1,4 +1,9 @@
-"""Amazon S3 destrination configuration"""
+"""Amazon S3 destination configuration"""
+
+from twindb_backup import INTERVALS
+from twindb_backup.configuration.exceptions import ConfigurationError
+
+STORAGE_CLASS_OPTIONS = {f"{interval}_storage_class": interval for interval in INTERVALS}
 
 
 class S3Config:
@@ -10,12 +15,18 @@ class S3Config:
         aws_secret_access_key,
         bucket,
         aws_default_region="us-east-1",
+        **options,
     ):
 
         self._aws_access_key_id = aws_access_key_id
         self._aws_secret_access_key = aws_secret_access_key
         self._bucket = bucket
         self._aws_default_region = aws_default_region
+        self.storage_classes = {}
+        for option, value in options.items():
+            if option not in STORAGE_CLASS_OPTIONS or not value:
+                raise ConfigurationError(f"Invalid [s3] option or empty value for {option}")
+            self.storage_classes[STORAGE_CLASS_OPTIONS[option]] = value
 
     @property
     def aws_access_key_id(self):

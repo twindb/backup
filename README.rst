@@ -89,7 +89,7 @@ Features
 
 **TwinDB Backup** storage options:
 
-- Amazon S3
+- Amazon S3 with per-interval storage classes, including Glacier Deep Archive
 - Azure Blob Storage
 - Google Cloud Storage
 - Remote SSH server
@@ -98,7 +98,7 @@ Features
 
 Other features:
 
-- Retention policy defines how many hourly/daily/weekly/monthly/yearly copies to keep
+- Keep all copies or a fixed count for each hourly, daily, weekly, monthly or yearly interval
 - Separate retention policy for remote and local backup copies
 - Email notifications
 - Datadog/StatsD integration

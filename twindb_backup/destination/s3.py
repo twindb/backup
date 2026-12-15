@@ -21,6 +21,7 @@ from twindb_backup import LOG
 from twindb_backup.destination.base_destination import BaseDestination
 from twindb_backup.destination.exceptions import FileNotFound, S3DestinationError
 from twindb_backup.exceptions import OperationError
+from twindb_backup.modifiers.exceptions import ModifierException
 
 S3_CONNECT_TIMEOUT = 60
 S3_READ_TIMEOUT = 600
@@ -42,6 +43,11 @@ S3_UPLOAD_IO_QUEUE_SIZE = 200
 S3_UPLOAD_IO_CHUNKS_SIZE_BYTES = 256 * 1024
 
 AWS_DEFAULT_REGION = "us-east-1"
+
+
+def _is_archived(error):
+    """Check the S3 error code, since other failures also return HTTP 403."""
+    return isinstance(error, ClientError) and error.response.get("Error", {}).get("Code") == "InvalidObjectState"
 
 
 class _ReaderClosed(BrokenPipeError):
@@ -82,12 +88,14 @@ class S3(BaseDestination):
     * **aws_access_key_id** - AWS key id.
     * **aws_secret_access_key** - AWS secret key.
     * **aws_default_region** - AWS default region.
+    * **storage_classes** - optional mapping from interval to S3 storage class.
     * **hostname** - Hostname of a host where a backup is taken from.
     """
 
     def __init__(self, **kwargs):
 
         self._bucket = kwargs.get("bucket")
+        self._storage_classes = kwargs.get("storage_classes", {})
         self._hostname = kwargs.get("hostname", socket.gethostname())
 
         self.remote_path = "s3://{bucket}".format(bucket=self._bucket)
@@ -104,6 +112,10 @@ class S3(BaseDestination):
     def bucket(self):
         """S3 bucket name."""
         return self._bucket
+
+    def storage_class_for(self, interval):
+        """Return the configured class for an interval, or None for the S3 default."""
+        return self._storage_classes.get(interval)
 
     def create_bucket(self):
         """Creates the bucket in s3 that will store the backups.
@@ -235,19 +247,26 @@ class S3(BaseDestination):
             raise
 
         try:
-            yield read_fd
-        finally:
-            # Threads share descriptors. Only the worker closes write_fd after
-            # start, and we must release a blocked write before joining it.
-            os.close(read_fd)
-            stopped.set()
-            worker.join()
+            try:
+                yield read_fd
+            finally:
+                # Threads share descriptors. Only the worker closes write_fd after
+                # start, and we must release a blocked write before joining it.
+                os.close(read_fd)
+                stopped.set()
+                worker.join()
+        except ModifierException:
+            # GPG or decompression can fail on EOF after a failed S3 request.
+            # Keep the consumer error if the worker only saw a closed pipe.
+            if error is None or isinstance(error, _ReaderClosed):
+                raise
 
-        # A consumer exception already propagated through the finally block.
         if isinstance(error, _ReaderClosed):
             return
+        if _is_archived(error):
+            raise self._archive_error(object_key) from error
         if error is not None:
-            raise S3DestinationError(f"Failed to download {path}") from error
+            raise S3DestinationError(f"Failed to download {path}: {error}") from error
         LOG.debug("Successfully streamed %s", path)
 
     def _download_object(self, key, output, stopped):
@@ -260,12 +279,18 @@ class S3(BaseDestination):
                 self.s3_client.download_fileobj(self._bucket, key, output, Config=config)
                 return
             except (ClientError, RetriesExceededError) as err:
-                if output.started or attempt == 9:
+                if _is_archived(err) or output.started or attempt == 9:
                     raise
                 delay = 2 ** (attempt + 1)
                 LOG.warning("%s. Will retry in %d seconds.", err, delay)
                 if stopped.wait(delay):
                     raise
+
+    def _archive_error(self, key):
+        """Identify the exact object that needs retrieval."""
+        return S3DestinationError(
+            f"{self.remote_path}/{key} is archived. Request a Glacier restore, wait for completion and retry."
+        )
 
     @staticmethod
     def get_transfer_config():
@@ -432,11 +457,17 @@ class S3(BaseDestination):
         remote_name = "s3://{bucket}/{name}".format(bucket=self._bucket, name=object_key)
 
         LOG.debug("Generating S3 transfer config")
-        s3_transfer_config = self.get_transfer_config()
+        options = {"Config": self.get_transfer_config()}
+        # Only periodic backup keys have the form host/interval/media/name.
+        parts = object_key.split("/")
+        if len(parts) == 4 and parts[2] in ("files", "mysql"):
+            storage_class = self.storage_class_for(parts[1])
+            if storage_class:
+                options["ExtraArgs"] = {"StorageClass": storage_class}
 
         LOG.debug("Starting to stream to %s", remote_name)
         try:
-            self.s3_client.upload_fileobj(file_obj, self._bucket, object_key, Config=s3_transfer_config)
+            self.s3_client.upload_fileobj(file_obj, self._bucket, object_key, **options)
             LOG.debug("Successfully streamed to %s", remote_name)
         except ClientError as err:
             raise S3DestinationError(err)
@@ -455,7 +486,11 @@ class S3(BaseDestination):
 
         LOG.debug("Validating upload to %s", remote_name)
 
-        response = self.s3_client.get_object(Bucket=self._bucket, Key=object_key)
+        # A newly archived object has readable metadata but no readable body.
+        try:
+            response = self.s3_client.head_object(Bucket=self._bucket, Key=object_key)
+        except ClientError as err:
+            raise S3DestinationError(f"Failed to validate {remote_name}: {err}") from err
         self.validate_client_response(response)
 
         LOG.debug("Upload successfully validated")
@@ -496,6 +531,8 @@ class S3(BaseDestination):
                 content = response["Body"].read()
                 return content
             except ClientError as err:
+                if _is_archived(err):
+                    raise self._archive_error(path) from err
                 LOG.warning("Failed to read s3://%s/%s", self._bucket, path)
                 LOG.warning(err)
                 LOG.info("Will try again in %d seconds", sleep_time)
