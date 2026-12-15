@@ -108,9 +108,10 @@ Other features:
 How do I get set up?
 --------------------
 
-**TwinDB Backup** runs from a Python virtual environment, on Python 3.15.
-`uv <https://docs.astral.sh/uv/>`_ installs that Python for you,
-so the system's own Python doesn't matter.
+**TwinDB Backup** requires Python 3.11.5 or newer. The installation below
+uses Python 3.15, the version used for development and CI.
+`uv <https://docs.astral.sh/uv/>`_ installs it in a virtual environment
+independently of the system Python.
 
 Installing TwinDB Backup
 ~~~~~~~~~~~~~~~~~~~~~~~~
