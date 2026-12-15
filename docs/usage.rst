@@ -196,6 +196,10 @@ If the copy is missing, TwinDB Backup reads from the configured destination.
 With ``[gpg]`` enabled, it decrypts either source before extraction. A decryption
 failure stops the restore without a plaintext retry.
 
+For a local MySQL incremental restore, TwinDB Backup uses the cached full
+backup when available. Otherwise it looks for the full backup by its exact
+local name and fetches it from the destination if missing.
+
 Older local copies written before encryption remain unencrypted and subject
 to normal retention. They do not match requests for the corresponding
 ``.gpg`` files. To restore an older unencrypted file backup, select its actual
