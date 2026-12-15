@@ -31,7 +31,7 @@ pwd := $(shell pwd)
 LOG_LEVEL := info
 
 help:
-	@python -c "$$PRINT_HELP_PYSCRIPT" < $(MAKEFILE_LIST)
+	@$(UV) run --no-project python -c "$$PRINT_HELP_PYSCRIPT" < $(MAKEFILE_LIST)
 
 .PHONY: lock
 lock: ## Update uv.lock after editing dependencies in pyproject.toml
