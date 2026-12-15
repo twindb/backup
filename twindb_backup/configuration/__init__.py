@@ -245,11 +245,13 @@ class TwinDBBackupConfig:
                     ssh_key=self.ssh.key,
                 )
             elif backup_destination == "s3":
+                s3 = self.s3
                 return S3(
-                    bucket=self.s3.bucket,
-                    aws_access_key_id=self.s3.aws_access_key_id,
-                    aws_secret_access_key=self.s3.aws_secret_access_key,
-                    aws_default_region=self.s3.aws_default_region,
+                    storage_classes=s3.storage_classes,
+                    bucket=s3.bucket,
+                    aws_access_key_id=s3.aws_access_key_id,
+                    aws_secret_access_key=s3.aws_secret_access_key,
+                    aws_default_region=s3.aws_default_region,
                     hostname=backup_source,
                 )
             elif backup_destination == "gcs":

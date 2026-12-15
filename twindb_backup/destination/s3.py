@@ -82,12 +82,14 @@ class S3(BaseDestination):
     * **aws_access_key_id** - AWS key id.
     * **aws_secret_access_key** - AWS secret key.
     * **aws_default_region** - AWS default region.
+    * **storage_classes** - optional mapping from interval to S3 storage class.
     * **hostname** - Hostname of a host where a backup is taken from.
     """
 
     def __init__(self, **kwargs):
 
         self._bucket = kwargs.get("bucket")
+        self._storage_classes = kwargs.get("storage_classes", {})
         self._hostname = kwargs.get("hostname", socket.gethostname())
 
         self.remote_path = "s3://{bucket}".format(bucket=self._bucket)
@@ -104,6 +106,10 @@ class S3(BaseDestination):
     def bucket(self):
         """S3 bucket name."""
         return self._bucket
+
+    def storage_class_for(self, interval):
+        """Return the configured class for an interval, or None for the S3 default."""
+        return self._storage_classes.get(interval)
 
     def create_bucket(self):
         """Creates the bucket in s3 that will store the backups.
@@ -432,11 +438,17 @@ class S3(BaseDestination):
         remote_name = "s3://{bucket}/{name}".format(bucket=self._bucket, name=object_key)
 
         LOG.debug("Generating S3 transfer config")
-        s3_transfer_config = self.get_transfer_config()
+        options = {"Config": self.get_transfer_config()}
+        # Only periodic backup keys have the form host/interval/media/name.
+        parts = object_key.split("/")
+        if len(parts) == 4 and parts[2] in ("files", "mysql"):
+            storage_class = self.storage_class_for(parts[1])
+            if storage_class:
+                options["ExtraArgs"] = {"StorageClass": storage_class}
 
         LOG.debug("Starting to stream to %s", remote_name)
         try:
-            self.s3_client.upload_fileobj(file_obj, self._bucket, object_key, Config=s3_transfer_config)
+            self.s3_client.upload_fileobj(file_obj, self._bucket, object_key, **options)
             LOG.debug("Successfully streamed to %s", remote_name)
         except ClientError as err:
             raise S3DestinationError(err)
@@ -455,7 +467,11 @@ class S3(BaseDestination):
 
         LOG.debug("Validating upload to %s", remote_name)
 
-        response = self.s3_client.get_object(Bucket=self._bucket, Key=object_key)
+        # A newly archived object has readable metadata but no readable body.
+        try:
+            response = self.s3_client.head_object(Bucket=self._bucket, Key=object_key)
+        except ClientError as err:
+            raise S3DestinationError(f"Failed to validate {remote_name}: {err}") from err
         self.validate_client_response(response)
 
         LOG.debug("Upload successfully validated")
