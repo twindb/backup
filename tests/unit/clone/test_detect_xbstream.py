@@ -17,15 +17,18 @@ from twindb_backup.source.mysql_source import MySQLClient, MySQLFlavor
     ],
 )
 def test_detect_xbstream(given_xbstream, vendor, expected_xbstream):
-    with mock.patch.object(
-        MySQLClient,
-        "server_vendor",
-        new_callable=mock.PropertyMock,
-        return_value=vendor,
-    ), mock.patch.object(
-        TwinDBBackupConfig,
-        "mysql",
-        new_callable=mock.PropertyMock,
-        return_value=MySQLConfig(xbstream_binary=given_xbstream),
+    with (
+        mock.patch.object(
+            MySQLClient,
+            "server_vendor",
+            new_callable=mock.PropertyMock,
+            return_value=vendor,
+        ),
+        mock.patch.object(
+            TwinDBBackupConfig,
+            "mysql",
+            new_callable=mock.PropertyMock,
+            return_value=MySQLConfig(xbstream_binary=given_xbstream),
+        ),
     ):
         assert detect_xbstream(TwinDBBackupConfig(), MySQLClient("foo_path")) == expected_xbstream
