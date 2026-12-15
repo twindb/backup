@@ -76,11 +76,15 @@ Features
 - Percona Xtradb Cluster backups
 - File and directory backups that continue with a warning when GNU tar exits
   with status 1 during archive creation
+- Automatic weekly and monthly S3 copies from daily file backups,
+  including catch-up after a missed Sunday or first of the month
 - Backups verification
 - Backups monitoring and alerting:
     - Recovery Time Objective (RTO)
     - Backups heartbeat
-    - Backups verification heartbeat
+    - Automatic weekly and monthly S3 copies from daily file backups,
+  including catch-up after a missed Sunday or first of the month
+- Backups verification heartbeat
 - PCI-DSS compliant:
     - Transfers encryption
     - Encryption at rest

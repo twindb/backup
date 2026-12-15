@@ -147,6 +147,64 @@ MySQL backup, the full parent may also need retrieval.
 TwinDB Backup does not start retrieval or change bucket lifecycle rules.
 Check those rules separately if you want to keep objects indefinitely.
 
+Weekly and monthly S3 file copies
+---------------------------------
+
+For the file-only example above, keep ``run_daily``, ``run_weekly`` and
+``run_monthly`` enabled. In ``/etc/cron.d/twindb-backup``, use just this
+schedule for those three intervals.
+
+.. code-block:: text
+
+    PATH=/opt/twindb-backup/bin:/usr/local/bin:/usr/bin:/bin
+    @daily root twindb-backup backup daily
+
+After each successful daily file upload, TwinDB Backup looks for a weekly
+and a monthly archive for that host and source. Weeks start at midnight
+on Sunday, matching ``@weekly``. Months start at midnight on the first.
+Both use the host-local start time in the archive name, even if the upload
+finishes after midnight. Run cron and the backup process in the same time zone.
+
+For example, suppose the host was off on Sunday, November 1, 2026. Monday's
+daily run can fill both gaps from the November 2 upload. Tuesday's run sees
+both copies and only uploads its daily archive. A scheduled copy already
+in that period also counts. A week or month with no successful daily upload
+gets no automatic copy.
+
+S3 copies the object within the bucket, using multipart copy when needed.
+The new key changes only the interval, keeping the timestamp, compression
+and any GPG encryption. Each copy uses its target storage class or the S3
+default. Keep daily objects immediately readable, for example in Standard.
+A daily object in Glacier Flexible Retrieval or Deep Archive requires
+retrieval before S3 can copy it. Source paths must have distinct archive
+names. For example, ``/srv/a_b`` and ``/srv/a/b`` both become ``_srv_a_b``.
+
+Each new copy triggers remote retention for its own interval. Zero deletes
+even the new copy, so use ``run_weekly = no`` or ``run_monthly = no`` to
+skip that interval entirely. If a copy fails, the other interval is still
+attempted. The job reports failure and retains the daily source and the
+failed interval's older copies. Correct the error and rerun the daily job
+in the same period. It uploads a fresh daily archive and fills only gaps.
+
+**Upgrading an existing schedule.** Explicit jobs still archive and upload
+files, so leaving them scheduled alongside automatic copies can duplicate
+work. Remove the weekly and monthly cron entries only for S3 files covered
+by the daily job. The interval switches also control explicit jobs.
+Omitted switches default to enabled, even in a partial ``[intervals]`` section.
+
+* Keep explicit weekly and monthly jobs when required for MySQL, other
+  destinations, or files without a daily job. MySQL full and incremental
+  chains and binlog jobs follow their existing schedules.
+* To separate mixed jobs, use ``twindb-backup --config /path/to/files.cfg
+  backup daily`` for S3 files with ``backup_mysql = no`` and no ``[mysql]``
+  section. Use a separate configuration without ``backup_dirs`` for MySQL
+  and its required intervals. Keep the same job lock.
+* Automatic copies are remote only. To keep weekly or monthly local files
+  under ``keep_local_path``, retain the corresponding explicit job and
+  schedule it before the daily job to avoid an extra S3 copy. Local limits
+  apply only to the interval run explicitly.
+* Keep any required hourly and yearly jobs. Neither is filled from daily files.
+
 Azure Blob Storage
 ~~~~~~~~~~~~~~~~~~~~
 
@@ -324,6 +382,9 @@ If you would like to skip some runs ``[intervals]`` section is the right place t
     run_weekly  = yes
     run_monthly = yes
     run_yearly  = yes
+
+See `Weekly and monthly S3 file copies`_ before scheduling explicit jobs
+alongside daily S3 file backups.
 
 Monitoring
 ~~~~~~~~~~
