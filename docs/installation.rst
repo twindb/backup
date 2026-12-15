@@ -25,6 +25,10 @@ Replace ``<tag>`` with the release to install.
     # Install TwinDB Backup in it
     uv pip install --python /opt/twindb-backup/bin/python "git+https://github.com/twindb/backup@<tag>"
 
+uv installs the newest dependency versions that the ranges in the release's ``pyproject.toml`` allow.
+It doesn't read ``uv.lock``. That file pins the versions that development and CI use,
+as :doc:`contributing` describes.
+
 The tool is ``/opt/twindb-backup/bin/twindb-backup``.
 
 Install the configuration file in ``/etc/twindb/twindb-backup.cfg``

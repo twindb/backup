@@ -67,16 +67,25 @@ Ready to contribute? Here's how to set up TwinDB Backup for local development.
 
     $ git clone git@github.com:your_name_here/backup.git twindb_backup
 
-3. Use Python 3.15 for development, as in ``.python-version`` and CI.
-   TwinDB Backup itself requires Python 3.11.5 or newer, but the development
-   dependencies include Sphinx 9.2.0, which requires Python 3.13 or newer.
+3. Install `uv <https://docs.astral.sh/uv/getting-started/installation/>`_
+   0.13.13 or newer, then create the development environment in ``.venv``:
 
 .. code-block:: console
 
     $ cd twindb_backup
-    $ python3.15 -m venv ~/.virtualenvs/twindb-backup
-    $ source ~/.virtualenvs/twindb-backup/bin/activate
     $ make bootstrap
+
+``make bootstrap`` runs ``uv sync --locked``. It uses Python 3.15, as in
+``.python-version`` and CI, and uv installs it if you don't have it.
+It installs TwinDB Backup in editable mode with the exact versions from ``uv.lock``:
+the runtime dependencies and the ``dev`` and ``docs`` dependency groups.
+The make targets run each tool with ``uv run --locked``, so you don't need to activate ``.venv``.
+
+TwinDB Backup itself requires Python 3.11.5 or newer. Sphinx 9.2, in the ``docs`` group,
+requires Python 3.13, and uv refuses to sync that group on an older Python.
+To check the runtime dependencies alone on the oldest supported Python, leave out both groups:
+``uv sync --locked --no-default-groups --python 3.11.5``.
+Run ``make bootstrap`` afterwards to return to the development environment.
 
 4. Create a branch for local development:
 
@@ -104,6 +113,29 @@ Now you can make your changes locally.
 
 7. Submit a pull request through the GitHub website.
 
+Dependencies
+------------
+
+``pyproject.toml`` is the only place to declare dependencies, with compatible version ranges.
+The runtime dependencies are in ``[project]``. The development tools are in the ``dev`` group,
+and Sphinx is in the ``docs`` group. ``uv.lock`` pins the exact versions that development,
+CI and Read the Docs install.
+
+``make bootstrap``, ``make lint``, ``make test`` and CI never change ``uv.lock``.
+If ``pyproject.toml`` no longer matches it, they fail. ``uv lock --check`` runs the same check.
+
+To change a dependency:
+
+1. Edit its range in ``pyproject.toml``, or use ``uv add``. For example,
+   ``uv add --group dev "pytest-timeout ~= 2.4"``.
+2. Run ``make lock``. It runs ``uv lock``, which changes only what your edit requires
+   and keeps every other locked version.
+3. Run ``make bootstrap lint test``.
+4. Commit ``pyproject.toml`` and ``uv.lock`` together.
+
+To upgrade within the existing ranges, run ``uv lock --upgrade-package <name>`` for one package,
+or ``make upgrade-requirements`` (``uv lock --upgrade``) for all of them. Then follow steps 3 and 4.
+
 Pull Request Guidelines
 -----------------------
 
@@ -113,4 +145,5 @@ Before you submit a pull request, check that it meets these guidelines:
 - If the pull request adds functionality, the docs should be updated.
   Put your new functionality into a function with a docstring, and add the feature to the list in ``README.rst``.
 - The pull request should work for Python 3.15, which CI and the documented install use.
+- If the pull request changes dependencies, it should include the updated ``uv.lock``.
 - Check that the Tests workflow passes on your pull request in GitHub Actions.
