@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 import boto3
 from boto3.s3.transfer import TransferConfig
 from botocore.client import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from s3transfer.exceptions import RetriesExceededError
 
 from twindb_backup import LOG
@@ -446,6 +446,34 @@ class S3(BaseDestination):
     def _list_files(self, prefix=None, recursive=False, files_only=False):
         raise NotImplementedError
 
+    def _transfer_options(self, object_key):
+        """Select the storage class from the destination key for uploads and copies."""
+        LOG.debug("Generating S3 transfer config")
+        options = {"Config": self.get_transfer_config()}
+        # Only periodic backup keys have the form host/interval/media/name.
+        parts = object_key.split("/")
+        if len(parts) == 4 and parts[2] in ("files", "mysql"):
+            storage_class = self.storage_class_for(parts[1])
+            if storage_class:
+                options["ExtraArgs"] = {"StorageClass": storage_class}
+        return options
+
+    def copy_file(self, source, interval):
+        """Copy a file backup within this bucket, using multipart copy for large archives."""
+        host, _, archive = source.split("/", 2)
+        target = f"{host}/{interval}/{archive}"
+        LOG.info("Copying %s to %s/%s", source, self.remote_path, target)
+        try:
+            self.s3_client.copy(
+                {"Bucket": self.bucket, "Key": source},
+                self.bucket,
+                target,
+                **self._transfer_options(target),
+            )
+        except (BotoCoreError, ClientError, RetriesExceededError) as err:
+            raise S3DestinationError(f"Failed to copy {source} to {target}: {err}") from err
+        return f"{self.remote_path}/{target}"
+
     def _upload_object(self, file_obj, object_key):
         """Upload objects to S3 in streaming fashion.
 
@@ -456,15 +484,7 @@ class S3(BaseDestination):
         """
         remote_name = "s3://{bucket}/{name}".format(bucket=self._bucket, name=object_key)
 
-        LOG.debug("Generating S3 transfer config")
-        options = {"Config": self.get_transfer_config()}
-        # Only periodic backup keys have the form host/interval/media/name.
-        parts = object_key.split("/")
-        if len(parts) == 4 and parts[2] in ("files", "mysql"):
-            storage_class = self.storage_class_for(parts[1])
-            if storage_class:
-                options["ExtraArgs"] = {"StorageClass": storage_class}
-
+        options = self._transfer_options(object_key)
         LOG.debug("Starting to stream to %s", remote_name)
         try:
             self.s3_client.upload_fileobj(file_obj, self._bucket, object_key, **options)

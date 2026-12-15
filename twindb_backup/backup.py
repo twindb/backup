@@ -19,6 +19,7 @@ from twindb_backup.configuration import TwinDBBackupConfig
 from twindb_backup.copy.binlog_copy import BinlogCopy
 from twindb_backup.copy.mysql_copy import MySQLCopy
 from twindb_backup.destination.exceptions import DestinationError
+from twindb_backup.destination.s3 import S3
 from twindb_backup.exceptions import LockWaitTimeoutError, OperationError
 from twindb_backup.export import export_info
 from twindb_backup.exporter.base_exporter import ExportCategory, ExportMeasureType
@@ -90,6 +91,8 @@ def backup_files(run_type, config: TwinDBBackupConfig):
             src = FileSource(directory, run_type, tar_options=config.tar_options)
             dst = config.destination()
             _backup_stream(config, src, dst)
+            if run_type == "daily" and isinstance(dst, S3):
+                src.copy_missing_intervals(dst, config)
             src.apply_retention_policy(dst, config, run_type)
     except (DestinationError, SourceError, SshClientException) as err:
         raise OperationError(err)

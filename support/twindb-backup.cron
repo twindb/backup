@@ -2,6 +2,10 @@
 PATH=/opt/twindb-backup/bin:/usr/local/bin:/usr/bin:/bin
 @hourly  root twindb-backup backup hourly
 @daily   root twindb-backup backup daily
+# For S3 files with daily backups, keep run_weekly and run_monthly enabled
+# but omit the next two jobs if you only need remote interval copies.
+# Keep explicit jobs for MySQL, non-S3, local interval copies or no daily job.
+# Split mixed workloads by --config to avoid uploading files twice. See docs/usage.rst.
 @weekly  root twindb-backup backup weekly
 @monthly root twindb-backup backup monthly
 @yearly  root twindb-backup backup yearly

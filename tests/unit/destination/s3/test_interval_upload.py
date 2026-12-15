@@ -91,3 +91,41 @@ def test_invalid_storage_option(tmp_path, option):
     cfg.write_text(SETTINGS + option)
     with pytest.raises(ConfigurationError, match=option.split("=")[0]):
         TwinDBBackupConfig(cfg).destination()
+
+
+@pytest.mark.parametrize("large", [False, True])
+def test_managed_copy(destination, large):
+    """Exercise boto3's actual request selection without allocating an archive."""
+    transfer = destination.get_transfer_config()
+    transfer.use_threads = False  # deterministic request order
+    destination.get_transfer_config = Mock(return_value=transfer)
+    source = {"Bucket": destination.bucket, "Key": "host/daily/files/data-2026-11-02_01_02_03.tar.gz"}
+    target = dict(source, Key=source["Key"].replace("/daily/", "/monthly/"))
+    size = 6 * 1024**3 if large else 42
+    with Stubber(destination.s3_client) as stub:
+        stub.add_response("head_object", {"ContentLength": size}, source)
+        if large:
+            stub.add_response(
+                "create_multipart_upload", {"UploadId": "upload"}, dict(target, StorageClass="DEEP_ARCHIVE")
+            )
+            upload = dict(target, UploadId="upload")
+            parts = []
+            chunk = transfer.multipart_chunksize
+            for number, start in enumerate(range(0, size, chunk), 1):
+                part = {"ETag": str(number)}
+                parts.append(dict(part, PartNumber=number))
+                stub.add_response(
+                    "upload_part_copy",
+                    {"CopyPartResult": part},
+                    dict(
+                        upload,
+                        CopySource=source,
+                        PartNumber=number,
+                        CopySourceRange=f"bytes={start}-{min(start + chunk, size) - 1}",
+                    ),
+                )
+            stub.add_response("complete_multipart_upload", OK, dict(upload, MultipartUpload={"Parts": parts}))
+        else:
+            stub.add_response("copy_object", OK, dict(target, CopySource=source, StorageClass="DEEP_ARCHIVE"))
+        assert destination.copy_file(source["Key"], "monthly") == f"{destination.remote_path}/{target['Key']}"
+        stub.assert_no_pending_responses()
