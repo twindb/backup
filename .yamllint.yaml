@@ -32,4 +32,7 @@ yaml-files:
     - '*.yaml'
     - '*.yml'
     - '.yamllint'
+# make bootstrap creates the virtual environment in the checkout.
+ignore: |
+    /.venv/
 ...

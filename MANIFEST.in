@@ -6,8 +6,7 @@ include HISTORY.rst
 include LICENSE
 include README.rst
 include Makefile
-include requirements_dev.txt
-include requirements.txt
+include uv.lock
 include support/twindb-backup.cron
 include support/twindb-backup.cfg
 

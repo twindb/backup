@@ -21,48 +21,29 @@ for line in sys.stdin:
 		print("%-40s %s" % (target, help))
 endef
 export PRINT_HELP_PYSCRIPT
-BROWSER := python -c "$$BROWSER_PYSCRIPT"
-
-PYTHON := python
-PYTHON_LIB := $(shell $(PYTHON) -c "import sys, sysconfig; sys.stdout.write(sysconfig.get_paths()['purelib'])" )
-
+UV := uv
+# --locked uses uv.lock as committed. If pyproject.toml has changed since
+# uv.lock was written, the command fails instead of updating the lock.
+UV_RUN := $(UV) run --locked
+BROWSER := $(UV_RUN) python -c "$$BROWSER_PYSCRIPT"
 
 pwd := $(shell pwd)
-build_dir = ${pwd}/build
-top_dir = ${build_dir}/rpmbuild
-version = $(shell python -c 'from twindb_backup import __version__; print(__version__)')
-PY_MAJOR = $(shell python -c 'import sys; print("%d.%d" % sys.version_info[:2])')
 LOG_LEVEL := info
 
 help:
 	@python -c "$$PRINT_HELP_PYSCRIPT" < $(MAKEFILE_LIST)
 
-.PHONY: virtualenv
-virtualenv: ## create virtual environment typically used for development purposes
-	virtualenv -p python3 --always-copy --prompt='(twindb_backup)' ~/.virtualenvs/twindb-backup/
-	@printf "To activate run:\n\n. ~/.virtualenvs/twindb-backup/bin/activate\n\n"
-
-.PHONY: pip
-pip:
-	pip install -U "pip ~= 26.3"
-
-.PHONY: pip-tools
-pip-tools: pip
-	pip install -U "pip-tools ~= 7.7"
-
-.PHONY: setuptools
-setuptools: pip
-	pip install -U "setuptools ~= 84.2"
+.PHONY: lock
+lock: ## Update uv.lock after editing dependencies in pyproject.toml
+	$(UV) lock
 
 .PHONY: upgrade-requirements
-upgrade-requirements: pip-tools ## Upgrade requirements
-	pip-compile --upgrade --verbose --output-file requirements.txt requirements.in
-	pip-compile --upgrade --verbose --output-file requirements_dev.txt requirements_dev.in
+upgrade-requirements: ## Upgrade every locked dependency within its range in pyproject.toml
+	$(UV) lock --upgrade
 
 .PHONY: bootstrap
-bootstrap: pip pip-tools setuptools ## bootstrap the development environment
-	pip-sync requirements.txt requirements_dev.txt
-	pip install --editable .
+bootstrap: ## Create .venv from uv.lock, with the dev and docs groups
+	$(UV) sync --locked
 
 clean: clean-build clean-pyc clean-test clean-docs ## remove all build, test, coverage and Python artifacts
 
@@ -72,14 +53,14 @@ clean-build: ## remove build artifacts
 	rm -fr .eggs/
 	rm -rf pkg/
 	rm -rf cache/
-	find . -name '*.egg-info' -exec rm -fr {} +
-	find . -name '*.egg' -exec rm -f {} +
+	find . -path ./.venv -prune -o -name '*.egg-info' -exec rm -fr {} +
+	find . -path ./.venv -prune -o -name '*.egg' -exec rm -f {} +
 
 clean-pyc: ## remove Python file artifacts
-	find . -name '*.pyc' -exec rm -f {} +
-	find . -name '*.pyo' -exec rm -f {} +
-	find . -name '*~' -exec rm -f {} +
-	find . -name '__pycache__' -exec rm -fr {} +
+	find . -path ./.venv -prune -o -name '*.pyc' -exec rm -f {} +
+	find . -path ./.venv -prune -o -name '*.pyo' -exec rm -f {} +
+	find . -path ./.venv -prune -o -name '*~' -exec rm -f {} +
+	find . -path ./.venv -prune -o -name '__pycache__' -exec rm -fr {} +
 
 clean-test: ## remove test and coverage artifacts
 	rm -fr .tox/
@@ -93,49 +74,35 @@ clean-docs:
 
 .PHONY: black
 black: ## Fix code style errors
-	black twindb_backup tests
+	$(UV_RUN) black twindb_backup tests
 
 .PHONY: isort
 isort: ## Fix import order errors
-	isort twindb_backup tests
+	$(UV_RUN) isort twindb_backup tests
 
 lint: ## check style with pylint
-	yamllint --no-warnings -f parsable .
-	isort --check-only twindb_backup tests
-	black --diff --check twindb_backup tests
-	pycodestyle twindb_backup
-	pylint twindb_backup
+	$(UV_RUN) yamllint --no-warnings -f parsable .
+	$(UV_RUN) isort --check-only twindb_backup tests
+	$(UV_RUN) black --diff --check twindb_backup tests
+	$(UV_RUN) pycodestyle twindb_backup
+	$(UV_RUN) pylint twindb_backup
 
 
 test: ## Run tests quickly with the default Python and generate code coverage report
-	pytest -xv --cov-report term-missing --cov-report xml --cov=./twindb_backup tests/unit
+	$(UV_RUN) pytest -xv --cov-report term-missing --cov-report xml --cov=./twindb_backup tests/unit
 
 test-integration: ## Run integration tests. Must be run in vagrant
-	py.test -xsv tests/integration/
+	$(UV_RUN) pytest -xsv tests/integration/
 
 docs: ## generate Sphinx HTML documentation, including API docs
 	rm -f docs/twindb_backup.rst
 	# rm -f docs/modules.rst
-	sphinx-apidoc -o docs/ twindb_backup
-	$(MAKE) -C docs clean
-	$(MAKE) -C docs html
+	$(UV_RUN) sphinx-apidoc -o docs/ twindb_backup
+	$(UV_RUN) $(MAKE) -C docs clean
+	$(UV_RUN) $(MAKE) -C docs html
 	$(BROWSER) docs/_build/html/index.html
 
-install: clean ## install the package to the active Python's site-packages
-	if test -z "${DESTDIR}" ; \
-	then $(PYTHON) setup.py install \
-		--prefix /usr \
-		--install-lib $(PYTHON_LIB); \
-	else $(PYTHON) setup.py install \
-		--prefix /usr \
-		--install-lib $(PYTHON_LIB) \
-		--root "${DESTDIR}" ; \
-		mkdir -p "${DESTDIR}/etc/cron.d/" ; \
-		install -m 644 -o root support/twindb-backup.cron "${DESTDIR}/etc/cron.d/twindb-backup" ; \
-		mkdir -p "${DESTDIR}/etc/twindb/" ; \
-		install -m 600 -o root support/twindb-backup.cfg "${DESTDIR}/etc/twindb" ; \
-	fi
-
-safety: ## check for known security vulnerabilities
-	docker run --rm -it -v ${pwd}:/twindb-backup pyupio/safety safety check -r /twindb-backup/requirements.txt
-	docker run --rm -it -v ${pwd}:/twindb-backup pyupio/safety safety check -r /twindb-backup/requirements_dev.txt
+safety: ## check the locked dependencies of every group for known security vulnerabilities
+	mkdir -p build
+	$(UV) export --locked --all-groups --no-emit-project --no-hashes --output-file build/requirements-locked.txt
+	docker run --rm -it -v ${pwd}:/twindb-backup pyupio/safety safety check -r /twindb-backup/build/requirements-locked.txt

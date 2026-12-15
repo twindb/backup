@@ -1,3 +1,85 @@
+[build-system]
+requires = ["setuptools ~= 84.2"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "twindb-backup"
+description = "TwinDB Backup tool for files, MySQL et al."
+dynamic = ["version", "readme"]
+authors = [{ name = "TwinDB Development Team", email = "dev@twindb.com" }]
+license = "Apache-2.0"
+license-files = ["LICENSE", "AUTHORS.rst"]
+keywords = ["twindb_backup"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+]
+# Soup Sieve, required through google and beautifulsoup4, needs Python 3.11.5.
+# tests/unit/test_python_requires.py checks the boundary.
+requires-python = ">=3.11.5"
+dependencies = [
+    "azure-core ~= 1.24",
+    "azure-storage-blob ~= 12.19",
+    "boto3 ~= 1.7",
+    "click ~= 8.1",
+    "datadog ~= 0.22",
+    "google ~= 3.0",
+    "google-cloud-storage ~= 2.19",
+    "paramiko ~= 3.4",
+    "psutil ~= 5.4",
+    "pyasn1 ~= 0.4",
+    "pymysql ~= 1.0",
+    "statsd ~= 3.3",
+    "statsd-tags ~= 3.2",
+]
+
+[project.urls]
+Homepage = "https://github.com/twindb/twindb_backup"
+
+[project.scripts]
+twindb-backup = "twindb_backup.cli:main"
+
+[dependency-groups]
+dev = [
+    "black ~= 24.3",
+    "bumpversion ~= 0.6",
+    "docker ~= 7.1",
+    "isort ~= 5.10",
+    "mock ~= 5.2",
+    "moto ~= 4.1",
+    "pycodestyle ~= 2.3",
+    "pylint ~= 4.2",
+    "pytest ~= 7.1",
+    "pytest-cov ~= 3.0",
+    "pytest-timeout ~= 2.1",
+    "python-magic == 0.4.18",
+    "runlike ~= 1.4",
+    "yamllint ~= 1.23",
+]
+docs = [
+    "sphinx ~= 9.2",
+]
+
+[tool.uv]
+# The oldest uv checked with this uv.lock. CI pins its own uv version in the workflows.
+required-version = ">=0.13.13"
+default-groups = ["dev", "docs"]
+
+[tool.uv.dependency-groups]
+# Sphinx 9.2 requires Python 3.13. Runtime installs need only 3.11.5.
+docs = { requires-python = ">=3.13" }
+
+[tool.setuptools.dynamic]
+# bumpversion (setup.cfg) updates the version in twindb_backup/__init__.py only.
+# uv.lock doesn't record a dynamic version, so a version bump doesn't change it.
+version = { attr = "twindb_backup.__version__" }
+readme = { file = ["README.rst", "HISTORY.rst"], content-type = "text/x-rst" }
+
+[tool.setuptools.packages.find]
+include = ["twindb_backup*"]
+
 [tool.black]
 line-length = 120
 
