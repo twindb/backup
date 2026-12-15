@@ -45,6 +45,11 @@ S3_UPLOAD_IO_CHUNKS_SIZE_BYTES = 256 * 1024
 AWS_DEFAULT_REGION = "us-east-1"
 
 
+def _is_archived(error):
+    """Check the S3 error code, since other failures also return HTTP 403."""
+    return isinstance(error, ClientError) and error.response.get("Error", {}).get("Code") == "InvalidObjectState"
+
+
 class _ReaderClosed(BrokenPipeError):
     """The restore consumer stopped reading from our pipe."""
 
@@ -258,8 +263,8 @@ class S3(BaseDestination):
 
         if isinstance(error, _ReaderClosed):
             return
-        if isinstance(error, S3DestinationError):
-            raise error
+        if _is_archived(error):
+            raise self._archive_error(object_key) from error
         if error is not None:
             raise S3DestinationError(f"Failed to download {path}: {error}") from error
         LOG.debug("Successfully streamed %s", path)
@@ -274,20 +279,18 @@ class S3(BaseDestination):
                 self.s3_client.download_fileobj(self._bucket, key, output, Config=config)
                 return
             except (ClientError, RetriesExceededError) as err:
-                self._check_archive_error(err, key)
-                if output.started or attempt == 9:
+                if _is_archived(err) or output.started or attempt == 9:
                     raise
                 delay = 2 ** (attempt + 1)
                 LOG.warning("%s. Will retry in %d seconds.", err, delay)
                 if stopped.wait(delay):
                     raise
 
-    def _check_archive_error(self, err, key):
-        """An archived object needs retrieval, not another download attempt."""
-        if isinstance(err, ClientError) and err.response.get("Error", {}).get("Code") == "InvalidObjectState":
-            raise S3DestinationError(
-                f"{self.remote_path}/{key} is archived. Request a Glacier restore, wait for completion and retry."
-            ) from err
+    def _archive_error(self, key):
+        """Identify the exact object that needs retrieval."""
+        return S3DestinationError(
+            f"{self.remote_path}/{key} is archived. Request a Glacier restore, wait for completion and retry."
+        )
 
     @staticmethod
     def get_transfer_config():
@@ -528,7 +531,8 @@ class S3(BaseDestination):
                 content = response["Body"].read()
                 return content
             except ClientError as err:
-                self._check_archive_error(err, path)
+                if _is_archived(err):
+                    raise self._archive_error(path) from err
                 LOG.warning("Failed to read s3://%s/%s", self._bucket, path)
                 LOG.warning(err)
                 LOG.info("Will try again in %d seconds", sleep_time)

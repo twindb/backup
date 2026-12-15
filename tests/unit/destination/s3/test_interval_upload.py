@@ -18,8 +18,9 @@ SETTINGS = (
 OK = {"ResponseMetadata": {"HTTPStatusCode": 200}}
 
 
-@pytest.fixture
-def destination(tmp_path):
+@pytest.fixture(name="destination")
+def configured_destination(tmp_path):
+    """Read a monthly storage override and isolate the synthetic environment."""
     cfg = tmp_path / "backup.cfg"
     cfg.write_text(SETTINGS + "monthly_storage_class=DEEP_ARCHIVE\n")
     with patch.dict(os.environ):
@@ -37,6 +38,7 @@ def destination(tmp_path):
     ],
 )
 def test_stream_upload(destination, key, storage_class):
+    """Check the managed transfer options and the resulting PUT and HEAD."""
     client = destination.s3_client
     transfer = destination.get_transfer_config()
     destination.get_transfer_config = Mock(return_value=transfer)
@@ -59,6 +61,7 @@ def test_stream_upload(destination, key, storage_class):
 
 
 def test_status_stays_readable(destination):
+    """Write status without a storage override and read it back immediately."""
     target = {"Bucket": destination.bucket, "Key": "host/mysql.status"}
     with Stubber(destination.s3_client) as stub:
         stub.add_response("put_object", OK, dict(target, Body=b"status"))
@@ -70,6 +73,7 @@ def test_status_stays_readable(destination):
 
 @pytest.mark.parametrize("response", [None, {}, {"ResponseMetadata": {"HTTPStatusCode": 500}}])
 def test_bad_head_fails_upload(destination, response):
+    """Reject failed requests, missing metadata and unsuccessful status codes."""
     client = destination.s3_client
     client.upload_fileobj = Mock()
     with Stubber(client) as stub, pytest.raises(S3DestinationError):
@@ -82,6 +86,7 @@ def test_bad_head_fails_upload(destination, response):
 
 @pytest.mark.parametrize("option", ["montly_storage_class=GLACIER", "daily_storage_class="])
 def test_invalid_storage_option(tmp_path, option):
+    """Report misspelled interval settings and empty class names."""
     cfg = tmp_path / "backup.cfg"
     cfg.write_text(SETTINGS + option)
     with pytest.raises(ConfigurationError, match=option.split("=")[0]):

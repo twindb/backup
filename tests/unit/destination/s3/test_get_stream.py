@@ -330,7 +330,7 @@ def test_archived_cli(destination, backoff, tmp_path, request, encrypted):
 
 
 def test_retrieved_archive_streams(destination, backoff):
-    """StorageClass remains DEEP_ARCHIVE even when a temporary copy is available."""
+    """The storage class remains DEEP_ARCHIVE even when a temporary copy is available."""
     target = {"Bucket": destination.bucket, "Key": COPY.key}
     metadata = {"ContentLength": 4, "StorageClass": "DEEP_ARCHIVE", "Restore": 'ongoing-request="false"'}
     with Stubber(destination.s3_client) as stub:
@@ -342,7 +342,8 @@ def test_retrieved_archive_streams(destination, backoff):
     backoff.assert_not_called()
 
 
-def test_access_denied_is_not_an_archive(destination, backoff):
+def test_access_denied(destination, backoff):
+    """Preserve ordinary permission failures and their retry behavior."""
     failure = ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
     destination.s3_client.download_fileobj = Mock(side_effect=failure)
     with pytest.raises(S3DestinationError) as caught:

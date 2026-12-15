@@ -17,6 +17,7 @@ from twindb_backup.source.mysql_source import MySQLConnectInfo, MySQLSource
     [("monthly", [], ["1"]), ("daily", ["1"], []), ("weekly", ["1", "2"], ["1", "2"])],
 )
 def test_independent_policies(tmp_path, media, interval, remote_deletes, local_deletes):
+    """Apply independent remote and local counts to both backup types."""
     cfg = tmp_path / "backup.cfg"
     cfg.write_text(
         f"[destination]\nkeep_local_path={tmp_path}\n"
@@ -30,9 +31,11 @@ def test_independent_policies(tmp_path, media, interval, remote_deletes, local_d
     if media == "files":
         src = FileSource("data", interval)
         prefix = "data"
+        args = ()
     else:
         src = MySQLSource(MySQLConnectInfo(str(tmp_path / "my.cnf")), interval, "full", dst=dst)
         prefix = "mysql"
+        args = (status,)
 
     directory = tmp_path / src.get_prefix() / media
     directory.mkdir(parents=True)
@@ -40,10 +43,8 @@ def test_independent_policies(tmp_path, media, interval, remote_deletes, local_d
     for path in copies.values():
         path.touch()
 
-    if media == "files":
-        src.apply_retention_policy(dst, config, interval)
-    else:
-        src.apply_retention_policy(dst, config, interval, status)
+    src.apply_retention_policy(dst, config, interval, *args)
+    if media == "mysql":
         assert status.remove.call_args_list == [call(i) for i in remote_deletes]
 
     assert dst.delete.call_args_list == [call(i) for i in remote_deletes]
@@ -52,7 +53,8 @@ def test_independent_policies(tmp_path, media, interval, remote_deletes, local_d
 
 @pytest.mark.parametrize("section", ["retention", "retention_local"])
 @pytest.mark.parametrize("invalid", ["-1", "1.5", "", "forever"])
-def test_invalid_policy_prevents_any_pruning(tmp_path, section, invalid):
+def test_invalid_policy(tmp_path, section, invalid):
+    """Validate both policies before pruning even a different interval."""
     cfg = tmp_path / "backup.cfg"
     cfg.write_text(
         f"[destination]\nkeep_local_path={tmp_path}\n[retention]\ndaily_copies=0\n"
@@ -67,6 +69,7 @@ def test_invalid_policy_prevents_any_pruning(tmp_path, section, invalid):
 
 
 @pytest.mark.parametrize("invalid", [-1, None, False, "unlimited"])
-def test_invalid_count_cannot_select_files(invalid):
+def test_invalid_count(invalid):
+    """Reject invalid counts passed directly to the deletion helper."""
     with pytest.raises(ValueError):
         get_files_to_delete(["first", "last"], invalid)
