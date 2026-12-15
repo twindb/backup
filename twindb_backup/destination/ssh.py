@@ -32,7 +32,7 @@ class Ssh(BaseDestination):
     * **ssh_host** (str): Hostname for SSH connection. Default ``127.0.0.1``.
     * **ssh_user** (str): Username for SSH connection. Default ``root``.
     * **ssh_port** (int): TCP port for SSH connection. Default 22.
-    * **ssh_key** (str): File with an rsa/dsa key for SSH authentication.
+    * **ssh_key** (str): File with an Ed25519, ECDSA or RSA key for SSH authentication.
         Default ``/root/.ssh/id_rsa``.
     """
 
