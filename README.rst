@@ -82,9 +82,7 @@ Features
 - Backups monitoring and alerting:
     - Recovery Time Objective (RTO)
     - Backups heartbeat
-    - Automatic weekly and monthly S3 copies from daily file backups,
-  including catch-up after a missed Sunday or first of the month
-- Backups verification heartbeat
+    - Backups verification heartbeat
 - PCI-DSS compliant:
     - Transfers encryption
     - Encryption at rest
