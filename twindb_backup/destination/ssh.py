@@ -2,6 +2,7 @@
 """
 Module for SSH destination.
 """
+
 import os
 import socket
 import time

@@ -2,6 +2,7 @@
 """
 Module defines Local destination.
 """
+
 from os import path as osp
 from subprocess import Popen
 

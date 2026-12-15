@@ -17,77 +17,63 @@ def test_default(config_file):
     "content, compressor, expected_kw",
     [
         (
-            dedent(
-                """
-            """
-            ),
+            dedent("""
+            """),
             Gzip,
             {},
         ),
         (
-            dedent(
-                """
+            dedent("""
             [compression]
             program=gzip
             level = 3
-            """
-            ),
+            """),
             Gzip,
             {"level": 3},
         ),
         (
-            dedent(
-                """
+            dedent("""
             [compression]
             program=bzip2
-            """
-            ),
+            """),
             Bzip2,
             {},
         ),
         (
-            dedent(
-                """
+            dedent("""
             [compression]
             program=bzip2
             level: 5
-            """
-            ),
+            """),
             Bzip2,
             {"level": 5},
         ),
         (
-            dedent(
-                """
+            dedent("""
             [compression]
             program=lbzip2
             level: 6
-            """
-            ),
+            """),
             Lbzip2,
             {"level": 6},
         ),
         (
-            dedent(
-                """
+            dedent("""
             [compression]
             program=lbzip2
             level: 6
             threads: 128
-            """
-            ),
+            """),
             Lbzip2,
             {"level": 6, "threads": 128},
         ),
         (
-            dedent(
-                """
+            dedent("""
             [compression]
             program=pigz
             level: 7
             threads: 129
-            """
-            ),
+            """),
             Pigz,
             {"level": 7, "threads": 129},
         ),

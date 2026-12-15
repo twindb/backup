@@ -9,21 +9,15 @@ from twindb_backup import save_measures
 @pytest.mark.parametrize(
     "data",
     [
-        (
-            """
+        ("""
 {"measures": [{"duration": 100, "start": 0, "finish": 100}]}
-        """
-        ),
-        (
-            """
+        """),
+        ("""
 {"measures": [{"duration": 150, "start": 0, "finish": 150}]}
-        """
-        ),
-        (
-            """
+        """),
+        ("""
 {"measures": [{"duration": 444, "start": 444, "finish": 888}]}
-        """
-        ),
+        """),
     ],
 )
 def test_save_measures_if_log_is_exist(data, tmpdir):

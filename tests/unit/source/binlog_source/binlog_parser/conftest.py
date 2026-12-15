@@ -7,9 +7,7 @@ import pytest
 def mysql_bin_000001(tmpdir):
     binlog_path = tmpdir.join("mysql-bin.000001")
     with open(str(binlog_path), "wb") as fp:
-        fp.write(
-            b64decode(
-                """
+        fp.write(b64decode("""
                 /mJpbl7iZVsPZAAAAHQAAAB4AAAAAAAEADUuNi40
                 MC04NC4wLWxvZwAAAAAAAAAAAAAAAAAAAAAAAAAA
                 AAAAAAAAAAAAAAAAAAAAXuJlWxM4DQAIABIABAQE
@@ -1573,8 +1571,6 @@ def mysql_bin_000001(tmpdir):
                 YmwgPSAndDEnIEFORCBjaHVuayA9ICc0JyM8u89j
                 4mVbEGQAAAAfAAAADLcAAAAAogEAAAAAAADLIeFE
                 JDZmWwNkAAAAFwAAACO3AAAAAK26j0w=
-                """
-            )
-        )
+                """))
         fp.flush()
     return str(binlog_path)

@@ -2,6 +2,7 @@
 """
 Module that works with sharing backups
 """
+
 from __future__ import print_function
 
 from twindb_backup.exceptions import TwinDBBackupInternalError

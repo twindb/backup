@@ -2,6 +2,7 @@
 """
 Module defines File source class for backing up local directories.
 """
+
 import re
 from contextlib import contextmanager
 from datetime import datetime, timedelta

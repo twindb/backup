@@ -48,8 +48,7 @@ def foo_bar_dir(tmpdir):
 
 @pytest.fixture
 def config_content_files_only():
-    return dedent(
-        """
+    return dedent("""
         [source]
         backup_dirs={TEST_DIR}
 
@@ -82,14 +81,12 @@ def config_content_files_only():
         weekly_copies=0
         monthly_copies=0
         yearly_copies=0
-        """
-    )
+        """)
 
 
 @pytest.fixture
 def config_content_mysql_only():
-    return dedent(
-        """
+    return dedent("""
         [source]
         backup_mysql=yes
 
@@ -126,14 +123,12 @@ def config_content_mysql_only():
         weekly_copies=0
         monthly_copies=0
         yearly_copies=0
-        """
-    )
+        """)
 
 
 @pytest.fixture
 def gpg_public_key():
-    return dedent(
-        """
+    return dedent("""
         -----BEGIN PGP PUBLIC KEY BLOCK-----
         Version: GnuPG v2
 
@@ -153,14 +148,12 @@ def gpg_public_key():
         s34qC2jpoQiiGmB0NFNI90epbvMQPK4AtuQOE1c=
         =p0uq
         -----END PGP PUBLIC KEY BLOCK-----
-        """
-    )
+        """)
 
 
 @pytest.fixture
 def gpg_private_key():
-    return dedent(
-        """
+    return dedent("""
         -----BEGIN PGP PRIVATE KEY BLOCK-----
         Version: GnuPG v2
 
@@ -194,30 +187,25 @@ def gpg_private_key():
         ohpgdDRTSPdHqW7zEDyuALbkDhNX
         =DjLy
         -----END PGP PRIVATE KEY BLOCK-----
-        """
-    )
+        """)
 
 
 @pytest.fixture
 def config_content_mysql_aenc(config_content_mysql_only):
 
-    return config_content_mysql_only + dedent(
-        """
+    return config_content_mysql_only + dedent("""
         [gpg]
         keyring = {gpg_keyring}
         secret_keyring = {gpg_secret_keyring}
         recipient = foo@bar
-        """
-    )
+        """)
 
 
 @pytest.fixture
 def config_content_files_aenc(config_content_files_only):
-    return config_content_files_only + dedent(
-        """
+    return config_content_files_only + dedent("""
         [gpg]
         keyring = {gpg_keyring}
         secret_keyring = {gpg_secret_keyring}
         recipient = foo@bar
-        """
-    )
+        """)

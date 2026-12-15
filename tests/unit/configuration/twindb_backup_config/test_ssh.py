@@ -23,18 +23,14 @@ def test_no_ssh_section(tmpdir):
 def test_default_values(tmpdir):
     cfg_file = tmpdir.join("twindb-backup.cfg")
     with open(str(cfg_file), "w") as fp:
-        fp.write(
-            dedent(
-                """
+        fp.write(dedent("""
                 [ssh]
                 ssh_user=root
                 ssh_key=/etc/twindb/private_key
 
                 [mysql]
                 mysql_defaults_file=/etc/twindb/my.cnf
-                """
-            )
-        )
+                """))
     tbc = TwinDBBackupConfig(config_file=str(cfg_file))
     assert tbc.ssh.host == "127.0.0.1"
     assert tbc.ssh.path == "/var/backup"

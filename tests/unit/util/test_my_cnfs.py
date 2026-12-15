@@ -13,49 +13,37 @@ from twindb_backup.util import mkdir_p, my_cnfs
         (
             ["{root}/etc/my.cnf"],
             {
-                "{root}/etc/my.cnf": dedent(
-                    """
+                "{root}/etc/my.cnf": dedent("""
                 [mysqld]
                 some_option
                 !include {root}/home/mydir/myopt.cnf
-                """
-                ),
-                "{root}/home/mydir/myopt.cnf": dedent(
-                    """
+                """),
+                "{root}/home/mydir/myopt.cnf": dedent("""
                 [mysqld]
                 some_option
-                """
-                ),
+                """),
             },
         ),
         (
             ["{root}/etc/my.cnf"],
             {
-                "{root}/etc/my.cnf": dedent(
-                    """
+                "{root}/etc/my.cnf": dedent("""
                 [mysqld]
                 some_option
                 !include {root}/home/mydir/myopt.cnf
-                """
-                ),
-                "{root}/home/mydir/myopt.cnf": dedent(
-                    """
+                """),
+                "{root}/home/mydir/myopt.cnf": dedent("""
                 [mysqld]
                 !includedir {root}/other_dir/
-                """
-                ),
-                "{root}/other_dir/a.cnf": dedent(
-                    """
+                """),
+                "{root}/other_dir/a.cnf": dedent("""
                 [mysqld]
                 some content
-                """
-                ),
-                "{root}/other_dir/b.cnf": dedent(
-                    """
+                """),
+                "{root}/other_dir/b.cnf": dedent("""
                 [mysqld]
                 some content
-                """
-                ),
+                """),
             },
         ),
     ],

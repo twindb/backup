@@ -24,13 +24,11 @@ def test_verify_on_master(
         ssh_key_host = "%s/id_rsa" % twindb_config_dir
         ssh_key_guest = "/etc/twindb/id_rsa"
 
-        contents = dedent(
-            """
+        contents = dedent("""
             [client]
             user=dba
             password=qwerty
-            """
-        )
+            """)
 
         with open(my_cnf_path, "w") as my_cnf:
             my_cnf.write(contents)

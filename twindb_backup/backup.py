@@ -2,6 +2,7 @@
 """Module that parses config file, builds a modifiers chain and fires
 backup jobs.
 """
+
 import configparser
 import errno
 import fcntl

@@ -2,6 +2,7 @@
 """
 Module defines Modifier() base class and its errors.
 """
+
 from contextlib import contextmanager
 
 from twindb_backup import LOG

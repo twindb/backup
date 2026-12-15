@@ -2,6 +2,7 @@
 """
 Module that works with list of backup copies
 """
+
 from __future__ import print_function
 
 from twindb_backup import INTERVALS, LOG, MEDIA_TYPES

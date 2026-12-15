@@ -37,22 +37,16 @@ def test__clone_config(mock_get_root, mock_save):
     [
         ({"my.cnf": ""}, ["my.cnf"]),
         (
-            {
-                "my.cnf": dedent(
-                    """
+            {"my.cnf": dedent("""
                     [mysqld]
-                    """
-                )
-            },
+                    """)},
             ["my.cnf"],
         ),
         (
             {
-                "my.cnf": dedent(
-                    """
+                "my.cnf": dedent("""
                         !includedir conf.d/
-                        """
-                ),
+                        """),
                 "conf.d/1.cnf": "",
                 "conf.d/2.cnf": "",
                 "conf.d/3.cnf": "",
@@ -61,13 +55,11 @@ def test__clone_config(mock_get_root, mock_save):
         ),
         (
             {
-                "my.cnf": dedent(
-                    """
+                "my.cnf": dedent("""
                         !include conf.d/1.cnf
                         !include conf.d/2.cnf
                         !include conf.d/3.cnf
-                        """
-                ),
+                        """),
                 "conf.d/1.cnf": "",
                 "conf.d/2.cnf": "",
                 "conf.d/3.cnf": "",

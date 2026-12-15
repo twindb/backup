@@ -35,17 +35,13 @@ def test_mysql_set_xbstream_binary(config_file):
 def test_custom_xtrabackup_binary(tmpdir):
     cfg_file = tmpdir.join("twindb-backup.cfg")
     with open(str(cfg_file), "w") as fp:
-        fp.write(
-            dedent(
-                """
+        fp.write(dedent("""
                 [mysql]
                 mysql_defaults_file=/etc/twindb/my.cnf
                 expire_log_days = 8
                 xtrabackup_binary = foo
                 xbstream_binary = bar
-                """
-            )
-        )
+                """))
     tbc = TwinDBBackupConfig(config_file=str(cfg_file))
     assert tbc.mysql.xtrabackup_binary == "foo"
     assert tbc.mysql.xbstream_binary == "bar"
