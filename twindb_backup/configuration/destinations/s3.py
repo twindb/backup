@@ -3,7 +3,6 @@
 from twindb_backup import INTERVALS
 from twindb_backup.configuration.exceptions import ConfigurationError
 
-
 STORAGE_CLASS_OPTIONS = {f"{interval}_storage_class": interval for interval in INTERVALS}
 
 
