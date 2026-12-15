@@ -69,14 +69,7 @@ class TwinDBBackupConfig:
         :return: Configuration with data on whether to run the backup tool now.
         :rtype: RunIntervals
         """
-        kwargs = {}
-        try:
-            kwargs = {i: self.__cfg.getboolean("intervals", f"run_{i}") for i in INTERVALS}
-
-        except (NoOptionError, NoSectionError) as err:
-            LOG.debug(err)
-            LOG.debug("Will use default retention policy")
-
+        kwargs = {i: self.__cfg.getboolean("intervals", f"run_{i}", fallback=True) for i in INTERVALS}
         return RunIntervals(**kwargs)
 
     @property
