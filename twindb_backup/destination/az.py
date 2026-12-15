@@ -2,6 +2,7 @@
 """
 Module for Azure destination.
 """
+
 import builtins
 import os
 import socket
@@ -226,8 +227,11 @@ class AZ(BaseDestination):
                 otherwise includes files and directories. Defaults to False.
         """
         LOG.debug(
-            f"""Listing files in container {self._container_name} with prefix={prefix},
-              recursive={recursive}, files_only={files_only}"""
+            "Listing files in container %s with prefix=%s, recursive=%s, files_only=%s",
+            self._container_name,
+            prefix,
+            recursive,
+            files_only,
         )
 
         try:

@@ -27,7 +27,7 @@ dependencies = [
     "datadog ~= 0.22",
     "google ~= 3.0",
     "google-cloud-storage ~= 2.19",
-    "paramiko ~= 3.4",
+    "paramiko ~= 5.1",
     "psutil ~= 5.4",
     "pyasn1 ~= 0.4",
     "pymysql ~= 1.0",
@@ -43,7 +43,7 @@ twindb-backup = "twindb_backup.cli:main"
 
 [dependency-groups]
 dev = [
-    "black ~= 24.3",
+    "black ~= 26.12",
     "bumpversion ~= 0.6",
     "docker ~= 7.1",
     "isort ~= 5.10",
@@ -51,8 +51,8 @@ dev = [
     "moto ~= 4.1",
     "pycodestyle ~= 2.3",
     "pylint ~= 4.2",
-    "pytest ~= 7.1",
-    "pytest-cov ~= 3.0",
+    "pytest ~= 9.2",
+    "pytest-cov ~= 7.1",
     "pytest-timeout ~= 2.1",
     "python-magic == 0.4.18",
     "runlike ~= 1.4",

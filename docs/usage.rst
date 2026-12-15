@@ -239,6 +239,8 @@ SSH Settings
 
 If your backup destination is an SSH server, you specify the ssh parameters in ``[ssh]`` section.
 It is assumed you configured `SSH keys authentication`_. It will not work if you need to enter a password to login to ``backup_host``.
+Use an Ed25519, ECDSA or RSA key. DSA keys don't work. The server must support SHA-2 signatures
+and key exchange, as OpenSSH 7.2 and newer do.
 
 .. code-block:: ini
 

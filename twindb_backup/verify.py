@@ -2,6 +2,7 @@
 """
 Module that verify backup copies.
 """
+
 import json
 import shutil
 import tempfile

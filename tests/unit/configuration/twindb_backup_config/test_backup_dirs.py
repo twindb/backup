@@ -19,13 +19,9 @@ def test_backup_dirs(config_file):
 def test_no_backup_dirs(tmpdir):
     cfg_file = tmpdir.join("twindb-backup.cfg")
     with open(str(cfg_file), "w") as fp:
-        fp.write(
-            dedent(
-                """
+        fp.write(dedent("""
                 [source]
-                """
-            )
-        )
+                """))
     tbc = TwinDBBackupConfig(config_file=str(cfg_file))
     assert tbc.backup_dirs == []
 

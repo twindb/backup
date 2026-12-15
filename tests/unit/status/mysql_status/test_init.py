@@ -29,8 +29,7 @@ def test_init_creates_instance_from_old(deprecated_status_raw_content):
         binlog="mysql-bin.000001",
         parent="master1/daily/mysql/mysql-2018-03-28_04_09_53.xbstream.gz",
         lsn=19903207,
-        config={
-            "/etc/my.cnf": """[mysqld]
+        config={"/etc/my.cnf": """[mysqld]
 datadir=/var/lib/mysql
 socket=/var/lib/mysql/mysql.sock
 user=mysql
@@ -46,8 +45,7 @@ enforce-gtid-consistency
 [mysqld_safe]
 log-error=/var/log/mysqld.log
 pid-file=/var/run/mysqld/mysqld.pid
-"""
-        },
+"""},
         position=46855,
         type="incremental",
     )
@@ -70,8 +68,7 @@ def test_init_creates_instance_from_new(status_raw_content):
         binlog="mysql-bin.000001",
         parent="master1/daily/mysql/mysql-2018-03-28_04_09_53.xbstream.gz",
         lsn=19903207,
-        config={
-            "/etc/my.cnf": """[mysqld]
+        config={"/etc/my.cnf": """[mysqld]
 datadir=/var/lib/mysql
 socket=/var/lib/mysql/mysql.sock
 user=mysql
@@ -87,8 +84,7 @@ enforce-gtid-consistency
 [mysqld_safe]
 log-error=/var/log/mysqld.log
 pid-file=/var/run/mysqld/mysqld.pid
-"""
-        },
+"""},
         position=46855,
         type="incremental",
     )

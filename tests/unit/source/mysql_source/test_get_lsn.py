@@ -9,8 +9,7 @@ from twindb_backup.source.mysql_source import MySQLSource
     "error_log,lsn",
     [
         (
-            dedent(
-                """
+            dedent("""
                 161122 13:37:09 Finished backing up non-InnoDB tables and files
                 161122 13:37:09 Executing LOCK BINLOG FOR BACKUP...
                 161122 13:37:09 Executing FLUSH NO_WRITE_TO_BINLOG ENGINE LOGS...
@@ -30,13 +29,11 @@ from twindb_backup.source.mysql_source import MySQLSource
                 161122 13:37:09 [00]        ...done
                 xtrabackup: Transaction log of lsn (2510405091507) to (2512734474282) was copied.
                 161122 13:37:09 completed OK!
-                """
-            ),
+                """),
             2512733212975,
         ),
         (
-            dedent(
-                """
+            dedent("""
                 161122 03:08:50 Executing FLUSH NO_WRITE_TO_BINLOG ENGINE LOGS...
                 xtrabackup: The latest check point (for incremental): '19747438'
                 xtrabackup: Stopping log copying thread.
@@ -53,13 +50,11 @@ from twindb_backup.source.mysql_source import MySQLSource
                 161122 03:08:50 [00]        ...done
                 xtrabackup: Transaction log of lsn (19747438) to (19747446) was copied.
                 161122 03:08:50 completed OK!
-                """
-            ),
+                """),
             19747438,
         ),
         (
-            dedent(
-                """
+            dedent("""
                 2022-05-25T00:48:25.304583-00:00 0 [Note] [MY-011825] [Xtrabackup] Streaming <STDOUT>
                 2022-05-25T00:48:25.304600-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Streaming file <STDOUT>
                 2022-05-25T00:48:25.310742-00:00 0 [Note] [MY-011825] [Xtrabackup] Streaming <STDOUT>
@@ -80,13 +75,11 @@ from twindb_backup.source.mysql_source import MySQLSource
                 2022-05-25T00:48:25.322445-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Streaming file <STDOUT>
                 2022-05-25T00:48:26.324614-00:00 0 [Note] [MY-011825] [Xtrabackup] Transaction log of lsn (18178282) to (18178292) was copied.
                 2022-05-25T00:48:26.546555-00:00 0 [Note] [MY-011825] [Xtrabackup] completed OK!
-                """
-            ),
+                """),
             18178282,
         ),
         (
-            dedent(
-                """
+            dedent("""
                 [00] 2022-06-05 14:14:09 Finished backing up non-InnoDB tables and files
                 [01] 2022-06-05 14:14:09 Streaming ./aria_log_control to <STDOUT>
                 [01] 2022-06-05 14:14:09         ...done
@@ -113,8 +106,7 @@ from twindb_backup.source.mysql_source import MySQLSource
                 [00] 2022-06-05 14:14:10         ...done
                 [00] 2022-06-05 14:14:10 Redo log (from LSN 1625452 to 1625461) was copied.
                 [00] 2022-06-05 14:14:11 completed OK!
-                """
-            ),
+                """),
             1625452,
         ),
     ],

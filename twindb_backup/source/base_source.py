@@ -2,6 +2,7 @@
 """
 Module defines base source class.
 """
+
 import configparser
 import socket
 import time

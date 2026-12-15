@@ -2,6 +2,7 @@
 """
 Module defines modifier that save a stream on the local file system
 """
+
 import os
 
 from twindb_backup.destination.local import Local

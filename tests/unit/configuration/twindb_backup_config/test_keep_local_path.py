@@ -14,11 +14,9 @@ def test_keep_local_path(config_file):
     "content",
     [
         "",
-        dedent(
-            """
+        dedent("""
         [destination]
-        """
-        ),
+        """),
     ],
 )
 def test_no_keep_local_path(content, tmpdir):

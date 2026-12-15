@@ -30,7 +30,8 @@
  | source | -- | modifier 1 | -- | modifier 2 | -- | destination |
  +--------+    +------------+    +------------+    +-------------+
 
- """
+"""
+
 import glob
 import json
 import logging

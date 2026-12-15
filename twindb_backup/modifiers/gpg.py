@@ -2,6 +2,7 @@
 """
 Module defines modifier that implements asymmetric encryption with gpg
 """
+
 import os
 
 from twindb_backup.modifiers.base import Modifier, ModifierException

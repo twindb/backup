@@ -2,6 +2,7 @@
 """
 Module to process configuration file.
 """
+
 import socket
 from configparser import ConfigParser, NoOptionError, NoSectionError
 from functools import cached_property

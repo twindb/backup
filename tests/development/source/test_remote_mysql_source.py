@@ -33,18 +33,14 @@ def test__clone_config(mock_get_root, mock_save):
     [
         (
             "my.cnf",
-            {
-                "my.cnf": """
-"""
-            },
+            {"my.cnf": """
+"""},
         ),
         (
             "my.cnf",
-            {
-                "my.cnf": """
+            {"my.cnf": """
 [mysqld]
-"""
-            },
+"""},
         ),
         (
             "my.cnf",
@@ -144,31 +140,25 @@ def test___find_all_cnf(mock_get_text_content, mock_list, tmpdir, root, files):
     [
         (
             "my.cnf",
-            {
-                "my.cnf": """
-"""
-            },
+            {"my.cnf": """
+"""},
             1,
             0,
         ),
         (
             "my.cnf",
-            {
-                "my.cnf": """
+            {"my.cnf": """
 [mysqld]
-"""
-            },
+"""},
             2,
             0,
         ),
         (
             "my.cnf",
-            {
-                "my.cnf": """
+            {"my.cnf": """
 [mysqld]
 server_id=100500
-"""
-            },
+"""},
             1,
             0,
         ),

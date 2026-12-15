@@ -2,6 +2,7 @@
 """
 Module for GCS destination.
 """
+
 import os
 import re
 from contextlib import contextmanager

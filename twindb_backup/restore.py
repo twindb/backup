@@ -2,6 +2,7 @@
 """
 Module that restores backup copies.
 """
+
 from __future__ import print_function
 
 import errno
@@ -255,14 +256,12 @@ def gen_grastate(path, version, uuid, seqno):
     :param seqno: seqno from grastate.dat.
     """
     with open(path, "w", encoding=DEFAULT_FILE_ENCODING) as file_desc:
-        file_desc.write(
-            f"""# GALERA saved state
+        file_desc.write(f"""# GALERA saved state
 version: {version}
 uuid:    {uuid}
 seqno:   {seqno}
 cert_index:
-"""
-        )
+""")
 
 
 def update_grastate(dst_dir, status, key):

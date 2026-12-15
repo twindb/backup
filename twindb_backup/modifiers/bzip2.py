@@ -2,6 +2,7 @@
 """
 Module defines modifier that compresses a stream with bzip2
 """
+
 from twindb_backup.modifiers.base import Modifier
 
 

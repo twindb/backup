@@ -2,6 +2,7 @@
 """
 Module defines Base destination class and destination exception(s).
 """
+
 import re
 from abc import abstractmethod
 

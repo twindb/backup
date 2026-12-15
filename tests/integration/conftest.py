@@ -61,19 +61,16 @@ def get_platform_from_image(image):
 
 @pytest.fixture
 def client_my_cnf():
-    return dedent(
-        """
+    return dedent("""
         [client]
         user=dba
         password=qwerty
-        """
-    )
+        """)
 
 
 @pytest.fixture
 def rsa_private_key():
-    return dedent(
-        """
+    return dedent("""
         -----BEGIN RSA PRIVATE KEY-----
         MIIEoAIBAAKCAQEAyXxAjPShNGAedbaEtltFI6A7RlsyI+4evxTq6uQrgbJ6Hm+p
         HBXshXQYXDyVjvytaM+6GKF+r+6+C+6Wc5Xz4lLO/ZiSCdPbyEgqw1JoHrgPNpc6
@@ -101,8 +98,7 @@ def rsa_private_key():
         8knW8+YtEOfl5R053SKQgVsmRjjDfvCirGgqC4kSAN4A6MD+GNVXZVUUjAUBVUbU
         8Wt4BxW6kFA7+Su7n8o4DxCqhZYmK9ZUhNjE+uUhxJCJaGr4
         -----END RSA PRIVATE KEY-----
-        """
-    ).strip()
+        """).strip()
 
 
 @pytest.fixture(scope="module")
@@ -499,8 +495,7 @@ def assert_and_pause(condition, msg):
 
 @pytest.fixture
 def config_content_ssh():
-    return dedent(
-        """
+    return dedent("""
         [source]
         backup_mysql=yes
 
@@ -538,8 +533,7 @@ def config_content_ssh():
         weekly_copies=0
         monthly_copies=0
         yearly_copies=0
-        """
-    )
+        """)
 
 
 def get_container_hostname(client, container) -> str:

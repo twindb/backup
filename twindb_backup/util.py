@@ -2,6 +2,7 @@
 """
 Module with helper functions
 """
+
 import errno
 import multiprocessing
 import os
