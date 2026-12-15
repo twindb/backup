@@ -139,6 +139,10 @@ Releases up to 3.3.0 shipped as DEB/RPM packages instead and don't install this 
     # Install TwinDB Backup in it
     uv pip install --python /opt/twindb-backup/bin/python "git+https://github.com/twindb/backup@<tag>"
 
+uv installs the newest dependency versions that the ranges in the release's ``pyproject.toml`` allow.
+It doesn't read ``uv.lock``. That file pins the versions that development and CI use,
+as ``CONTRIBUTING.rst`` describes.
+
 The tool is ``/opt/twindb-backup/bin/twindb-backup``.
 Install the configuration file and the cron configuration:
 
