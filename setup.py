@@ -30,6 +30,7 @@ setup(
     package_dir={"twindb_backup": "twindb_backup"},
     entry_points={"console_scripts": ["twindb-backup=twindb_backup.cli:main"]},
     include_package_data=True,
+    python_requires=">=3.11.5",
     install_requires=requirements,
     license="Apache Software License 2.0",
     zip_safe=False,
