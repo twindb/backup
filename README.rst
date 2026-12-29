@@ -104,16 +104,16 @@ Other features:
 - Separate retention policy for remote and local backup copies
 - Email notifications
 - Datadog/StatsD integration
-- A cron configuration to run the backups, in ``support/twindb-backup.cron``
+- A self-contained .deb for Ubuntu 24.04 (noble), with its own Python
+- A cron configuration to run the backups, which the package installs
 
 
 How do I get set up?
 --------------------
 
-**TwinDB Backup** requires Python 3.11.5 or newer. The installation below
-uses Python 3.15, the version used for development and CI.
-`uv <https://docs.astral.sh/uv/>`_ installs it in a virtual environment
-independently of the system Python.
+Each release has a .deb for Ubuntu 24.04 (noble) on amd64, with its own Python and Python packages.
+For other systems, the upgrade from 3.3.0 and more details see
+`Installation <https://twindb-backup.readthedocs.io/en/latest/installation.html>`_.
 
 Installing TwinDB Backup
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -127,33 +127,20 @@ Install appropriate Percona XtraBackup version (2.4 for MySQL 5.6, 5.7 or 8.0 fo
     # Install XtraBackup
     apt install ./percona-xtrabackup-24_2.4.26-1.focal_amd64.deb
 
-Install `uv <https://docs.astral.sh/uv/getting-started/installation/>`_,
-then install TwinDB Backup in a virtual environment in ``/opt/twindb-backup``, as root.
-Replace ``<tag>`` with the release to install, from `Releases <https://github.com/twindb/backup/releases>`_.
-Releases up to 3.3.0 shipped as DEB/RPM packages instead and don't install this way.
+Download the TwinDB Backup package from the assets of a `release <https://github.com/twindb/backup/releases>`_
+after 3.3.0, and install it as root. Replace ``<version>`` with the release.
 
 .. code-block:: console
 
-    # Create the virtual environment with Python 3.15
-    uv venv --python 3.15 /opt/twindb-backup
-    # Install TwinDB Backup in it
-    uv pip install --python /opt/twindb-backup/bin/python "git+https://github.com/twindb/backup@<tag>"
+    # Download the package
+    curl -fLO "https://github.com/twindb/backup/releases/download/<version>/twindb-backup_<version>-1_amd64.deb"
+    # Install TwinDB Backup
+    apt install ./twindb-backup_<version>-1_amd64.deb
 
-uv installs the newest dependency versions that the ranges in the release's ``pyproject.toml`` allow.
-It doesn't read ``uv.lock``. That file pins the versions that development and CI use,
-as ``CONTRIBUTING.rst`` describes.
+The tool is ``/usr/bin/twindb-backup``. The package creates the configuration file ``/etc/twindb/twindb-backup.cfg``
+and the cron configuration ``/etc/cron.d/twindb-backup``, unless they exist, and never changes them afterwards.
 
-The tool is ``/opt/twindb-backup/bin/twindb-backup``.
-Install the configuration file and the cron configuration:
-
-.. code-block:: console
-
-    install -d -m 700 /etc/twindb
-    curl -fsSL -o /etc/twindb/twindb-backup.cfg \
-        https://raw.githubusercontent.com/twindb/backup/<tag>/support/twindb-backup.cfg
-    chmod 600 /etc/twindb/twindb-backup.cfg
-    curl -fsSL -o /etc/cron.d/twindb-backup \
-        https://raw.githubusercontent.com/twindb/backup/<tag>/support/twindb-backup.cron
+If 3.3.0 is installed, install the package over it. **Never purge 3.3.0:** its purge script deletes both files.
 
 Configuring TwinDB Backup
 ~~~~~~~~~~~~~~~~~~~~~~~~~
