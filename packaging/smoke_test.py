@@ -1,19 +1,17 @@
-"""
-Check the installed twindb-backup package from its own interpreter.
+"""Check the installed twindb-backup package from its own interpreter."""
 
-packaging/smoke-test.sh runs it on a clean Ubuntu, with the source tree mounted::
-
-    /opt/twindb-backup/python/bin/python3 -I packaging/smoke_test.py
-
-It checks that:
-
-* the interpreter is the version in ``.python-version``;
-* ``twindb_backup`` comes from the package, not from the source tree;
-* the installed distributions are exactly the runtime ones in ``uv.lock``;
-* every module of the source tree imports.
-
-The exit code is non-zero if anything fails.
-"""
+# packaging/smoke-test.sh runs this on a clean Ubuntu, with the source tree mounted:
+#
+#     /opt/twindb-backup/python/bin/python3 -I packaging/smoke_test.py
+#
+# It checks that:
+#
+# * the interpreter is the version in .python-version;
+# * twindb_backup comes from the package, not from the source tree;
+# * the installed distributions are exactly the runtime ones in uv.lock;
+# * every module of the source tree imports.
+#
+# The exit code is non-zero if anything fails.
 
 import importlib
 import re

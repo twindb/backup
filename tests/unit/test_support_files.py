@@ -30,8 +30,8 @@ def test_example_config_parses():
         assert isinstance(getattr(config.retention_local, interval), int)
 
 
-def test_cron_runs_the_installed_tool():
-    """cron finds the tool in /usr/bin and runs each interval once."""
+def test_cron_file_runs_the_tool():
+    """The tool is found in /usr/bin and each interval runs once."""
     lines = (SUPPORT_DIR / "twindb-backup.cron").read_text(encoding="utf-8").splitlines()
     settings = [line for line in lines if line and not line.startswith("#")]
 
