@@ -96,6 +96,15 @@ test-integration: ## Run integration tests. Must be run in vagrant
 
 # The .deb is for Ubuntu noble on amd64 only. The platform is explicit, so an arm64 host builds and tests it too.
 PACKAGE_PLATFORM := linux/amd64
+PACKAGER_IMAGE := twindb-backup-packager
+
+.PHONY: package
+package: ## Build the .deb for Ubuntu noble into dist/, in a container (see packaging/README.md)
+	mkdir -p dist
+	docker build --pull --platform $(PACKAGE_PLATFORM) -t $(PACKAGER_IMAGE) packaging
+	docker run --rm --platform $(PACKAGE_PLATFORM) -e PACKAGE_VERSION_SUFFIX \
+		-v "$(CURDIR)":/src:ro -v "$(CURDIR)/dist":/dist $(PACKAGER_IMAGE)
+
 # The tests install packages and write /etc, so they run in a clean container that is removed afterwards.
 PACKAGE_TEST := docker run --rm --pull always --platform $(PACKAGE_PLATFORM) -v "$(CURDIR)":/src:ro ubuntu:noble bash
 

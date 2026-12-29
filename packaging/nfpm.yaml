@@ -1,0 +1,46 @@
+---
+# The nfpm configuration of the twindb-backup .deb. packaging/build.sh sets VERSION and runs nfpm.
+name: "twindb-backup"
+version: "${VERSION}"
+release: "1"
+arch: "amd64"
+platform: "linux"
+section: "database"
+priority: "optional"
+maintainer: "TwinDB Development Team <dev@twindb.com>"
+homepage: "https://github.com/twindb/backup"
+license: "Apache-2.0"
+description: |-
+  Backup and recovery tool for files and MySQL
+  TwinDB Backup with its own Python and Python packages, in /opt/twindb-backup.
+
+# What a file backup with the default settings runs. The tools of the options are in suggests.
+depends:
+  # The interpreter. The package is built on noble, and wheels are chosen for its glibc.
+  - "libc6 (>= 2.39)"
+  # /etc/cron.d/twindb-backup runs the backups.
+  - "cron | cron-daemon"
+  # FileSource runs tar, the default compression gzip, and keep_local_path tee.
+  - "tar"
+  - "gzip"
+  - "coreutils"
+
+suggests:
+  # Encryption, with a [gpg] section.
+  - "gpg"
+  # The other values of program in [compression].
+  - "pigz"
+  - "bzip2"
+  - "lbzip2"
+
+contents:
+  - src: "/opt/twindb-backup"
+    dst: "/opt/twindb-backup"
+    type: "tree"
+  - src: "/opt/twindb-backup/python/bin/twindb-backup"
+    dst: "/usr/bin/twindb-backup"
+    type: "symlink"
+
+scripts:
+  postinstall: "packaging/postinst"
+...
