@@ -1,6 +1,8 @@
 # The build environment of packaging/build.sh. `make package` builds and runs it.
 FROM ubuntu:noble
 
+# Not pinned: the Ubuntu archive drops a version when the next one is out. None of this goes into the package.
+# hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
