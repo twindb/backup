@@ -34,7 +34,8 @@ apt-get -qq install -y "./${PACKAGE}" </dev/null
 
 echo "==> Checking the files"
 check_tree
-[[ -z "$(dpkg-query --show --showformat='${Conffiles}' twindb-backup)" ]] || fail "the package has conffiles"
+conffiles="$(dpkg-query --show --showformat='${Conffiles}' twindb-backup)"
+[[ -z "${conffiles}" ]] || fail "the package has conffiles: ${conffiles}"
 unsafe="$(find /opt/twindb-backup ! -type l \( ! -user root -o ! -group root -o -perm /022 \) | head)"
 [[ -z "${unsafe}" ]] || fail "root runs these files, and others can change them: ${unsafe}"
 cmp support/twindb-backup.cfg "${CONFIG}"
@@ -43,9 +44,11 @@ cmp support/twindb-backup.cron "${CRON}"
 [[ "$(stat -c '%a %U:%G' "${CRON}")" == "644 root:root" ]] || fail "wrong mode or owner of ${CRON}"
 
 echo "==> Running the tool as cron does"
-[[ "$(run_as_cron sh -c 'command -v twindb-backup')" == /usr/bin/twindb-backup ]] || fail "cron runs another tool"
-[[ "$(run_as_cron twindb-backup --version)" == "${TOOL_VERSION}" ]] || fail "--version isn't ${TOOL_VERSION}"
-[[ "$(run_as_cron twindb-backup --help)" == "Usage: "* ]] || fail "--help prints no usage"
+tool="$(run_as_cron sh -c 'command -v twindb-backup')" || fail "cron doesn't find the tool"
+[[ "${tool}" == /usr/bin/twindb-backup ]] || fail "cron runs ${tool}"
+check_version "${TOOL_VERSION}"
+usage="$(run_as_cron twindb-backup --help)" || fail "twindb-backup --help exits with $?"
+[[ "${usage}" == "Usage: "* ]] || fail "twindb-backup --help prints no usage: ${usage}"
 
 echo "==> Checking the interpreter, its packages and every module"
 /opt/twindb-backup/python/bin/python3 -I packaging/smoke_test.py

@@ -26,6 +26,13 @@ run_as_cron() {
     env -i HOME=/root LOGNAME=root SHELL=/bin/sh PATH="${path:-/usr/bin:/bin}" "$@"
 }
 
+# Check that cron can run the installed tool, and that it is version $1.
+check_version() {
+    local printed
+    printed="$(run_as_cron twindb-backup --version)" || fail "twindb-backup --version exits with $?"
+    [[ "${printed}" == "$1" ]] || fail "twindb-backup --version prints '${printed}', not $1"
+}
+
 # Check that /opt/twindb-backup holds exactly the files of the installed package, unchanged.
 check_tree() {
     local difference
