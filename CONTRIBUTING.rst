@@ -148,7 +148,7 @@ workflow. To do the same locally you need Docker. Everything runs in containers,
     $ make package-smoke-test
     $ make package-upgrade-test
 
-``packaging/README.md`` describes how the package is built and what the tests check.
+``packaging/README.rst`` describes how the package is built and what the tests check.
 
 Pull Request Guidelines
 -----------------------

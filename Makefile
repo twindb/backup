@@ -99,7 +99,7 @@ PACKAGE_PLATFORM := linux/amd64
 PACKAGER_IMAGE := twindb-backup-packager
 
 .PHONY: package
-package: ## Build the .deb for Ubuntu noble into dist/, in a container (see packaging/README.md)
+package: ## Build the .deb for Ubuntu noble into dist/, in a container (see packaging/README.rst)
 	mkdir -p dist
 	docker build --pull --platform $(PACKAGE_PLATFORM) -t $(PACKAGER_IMAGE) packaging
 	docker run --rm --platform $(PACKAGE_PLATFORM) -e PACKAGE_VERSION_SUFFIX \
