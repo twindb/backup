@@ -72,7 +72,7 @@ default-groups = ["dev", "docs"]
 docs = { requires-python = ">=3.13" }
 
 [tool.setuptools.dynamic]
-# bumpversion (setup.cfg) updates the version in twindb_backup/__init__.py only.
+# bumpversion (setup.cfg) updates it, and the install commands in the docs (see CONTRIBUTING.rst).
 # uv.lock doesn't record a dynamic version, so a version bump doesn't change it.
 version = { attr = "twindb_backup.__version__" }
 readme = { file = ["README.rst", "HISTORY.rst"], content-type = "text/x-rst" }

@@ -150,6 +150,17 @@ workflow. To do the same locally you need Docker. Everything runs in containers,
 
 ``packaging/README.rst`` describes how the package is built and what the tests check.
 
+Version
+-------
+
+bumpversion updates the version everywhere, the install commands in ``README.rst`` and ``docs/installation.rst``
+included, and commits the change. Its rules are in ``setup.cfg``. It doesn't start on Python 3.15, so run it on 3.14
+(``major``, ``minor`` or ``patch``):
+
+.. code-block:: console
+
+    $ uv tool run --python 3.14 --from bump2version bumpversion minor
+
 Pull Request Guidelines
 -----------------------
 

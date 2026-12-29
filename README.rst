@@ -118,15 +118,15 @@ For other systems, the upgrade from 3.3.0 and more details see
 Installing TwinDB Backup
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-Download the TwinDB Backup package from the assets of a `release <https://github.com/twindb/backup/releases>`_
-after 3.3.0, and install it as root. Replace ``<version>`` with the release.
+Download the package from the assets of the `release <https://github.com/twindb/backup/releases>`_, and install it
+as root. Releases up to 3.3.0 don't have it.
 
 .. code-block:: console
 
     # Download the package
-    curl -fLO "https://github.com/twindb/backup/releases/download/<version>/twindb-backup_<version>-1_amd64.deb"
+    curl -fLO "https://github.com/twindb/backup/releases/download/3.3.0/twindb-backup_3.3.0-1_amd64.deb"
     # Install TwinDB Backup
-    apt install ./twindb-backup_<version>-1_amd64.deb
+    apt install ./twindb-backup_3.3.0-1_amd64.deb
 
 The tool is ``/usr/bin/twindb-backup``. The package creates the configuration file ``/etc/twindb/twindb-backup.cfg``
 and the cron configuration ``/etc/cron.d/twindb-backup``, unless they exist, and never changes them afterwards.

@@ -14,14 +14,14 @@ Install the package
 -------------------
 
 Download the .deb from the release's assets on the `Releases <https://github.com/twindb/backup/releases>`_ page,
-and install it with ``apt``, as root. Replace ``<version>`` with the release.
+and install it with ``apt``, as root. Releases up to 3.3.0 don't have it.
 
 .. code-block:: console
 
     # Download the package
-    curl -fLO "https://github.com/twindb/backup/releases/download/<version>/twindb-backup_<version>-1_amd64.deb"
+    curl -fLO "https://github.com/twindb/backup/releases/download/3.3.0/twindb-backup_3.3.0-1_amd64.deb"
     # Install it and what it depends on
-    apt install ./twindb-backup_<version>-1_amd64.deb
+    apt install ./twindb-backup_3.3.0-1_amd64.deb
 
 The tool is ``/usr/bin/twindb-backup``. The package also creates two files, each only if it is absent:
 
@@ -83,15 +83,14 @@ Don't combine it with the package: both use ``/opt/twindb-backup``. To move to t
 first delete ``/opt/twindb-backup`` and ``/usr/local/bin/twindb-backup``.
 
 Install `uv <https://docs.astral.sh/uv/getting-started/installation/>`_,
-then install TwinDB Backup in a virtual environment in ``/opt/twindb-backup``, as root.
-Replace ``<tag>`` with the release to install.
+then install TwinDB Backup in a virtual environment in ``/opt/twindb-backup``, as root:
 
 .. code-block:: console
 
     # Create the virtual environment with Python 3.15
     uv venv --python 3.15 /opt/twindb-backup
     # Install TwinDB Backup in it
-    uv pip install --python /opt/twindb-backup/bin/python "git+https://github.com/twindb/backup@<tag>"
+    uv pip install --python /opt/twindb-backup/bin/python "git+https://github.com/twindb/backup@3.3.0"
     # Put the tool on the PATH, also for cron
     ln -s /opt/twindb-backup/bin/twindb-backup /usr/local/bin/twindb-backup
 
@@ -106,7 +105,7 @@ and the cron configuration in ``/etc/cron.d/twindb-backup``:
 
     install -d -m 700 /etc/twindb
     curl -fsSL -o /etc/twindb/twindb-backup.cfg \
-        https://raw.githubusercontent.com/twindb/backup/<tag>/support/twindb-backup.cfg
+        https://raw.githubusercontent.com/twindb/backup/3.3.0/support/twindb-backup.cfg
     chmod 600 /etc/twindb/twindb-backup.cfg
     curl -fsSL -o /etc/cron.d/twindb-backup \
-        https://raw.githubusercontent.com/twindb/backup/<tag>/support/twindb-backup.cron
+        https://raw.githubusercontent.com/twindb/backup/3.3.0/support/twindb-backup.cron
