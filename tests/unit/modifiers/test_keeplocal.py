@@ -1,5 +1,9 @@
+"""Check the modifier that keeps a local copy of a backup."""
+
 import os
 import stat
+
+import pytest
 
 from twindb_backup.modifiers.keeplocal import KeepLocal
 
@@ -27,8 +31,8 @@ def test_local_copy_is_private(input_file, tmp_path, shared_umask):
     backup_dir = tmp_path / "local"
     local_copy = backup_dir / "master1" / "hourly" / "files" / "_etc.tar.gz"
 
-    with open(str(input_file), "rb") as f:
-        with KeepLocal(f, str(local_copy)).get_stream(check=True) as stream:
+    with open(str(input_file), "rb") as source:
+        with KeepLocal(source, str(local_copy)).get_stream(check=True) as stream:
             assert stream.read() == b"foo bar"
 
     assert local_copy.read_bytes() == b"foo bar"
@@ -37,12 +41,13 @@ def test_local_copy_is_private(input_file, tmp_path, shared_umask):
     assert os.umask(shared_umask) == shared_umask
 
 
-def test_existing_directory_mode(input_file, tmp_path, shared_umask):
+@pytest.mark.usefixtures("shared_umask")
+def test_existing_directory_mode(input_file, tmp_path):
     """A directory that is there already keeps the mode that an administrator gave it."""
     backup_dir = tmp_path / "local"
     backup_dir.mkdir(mode=0o750)
 
-    with open(str(input_file), "rb") as f:
-        KeepLocal(f, str(backup_dir / "copy"))
+    with open(str(input_file), "rb") as source:
+        KeepLocal(source, str(backup_dir / "copy"))
 
     assert stat.S_IMODE(backup_dir.stat().st_mode) == 0o750

@@ -6,7 +6,7 @@ Module defines Local destination.
 from os import path as osp
 from subprocess import Popen
 
-from twindb_backup import LOG
+from twindb_backup import DEFAULT_FILE_ENCODING, LOG
 from twindb_backup.destination.base_destination import BaseDestination
 from twindb_backup.util import mkdir_private, private_opener, run_command
 
@@ -53,11 +53,12 @@ class Local(BaseDestination):
         :param filepath: store backup copy as this name
         :param handler: Input stream
         """
-        with handler as in_stream:
+        path = osp.join(self.path, filepath)
+        with handler as in_stream, open(path, "wb", opener=private_opener) as local_copy:
             proc = Popen(
                 ["cat", "-"],
                 stdin=in_stream,
-                stdout=open(osp.join(self.path, filepath), "wb", opener=private_opener),
+                stdout=local_copy,
             )
             proc.wait()
 
@@ -82,7 +83,8 @@ class Local(BaseDestination):
         proc.communicate()
 
     def write(self, content, filepath):
-        with open(osp.join(self.path, filepath), "w", opener=private_opener) as fdesc:
+        path = osp.join(self.path, filepath)
+        with open(path, "w", encoding=DEFAULT_FILE_ENCODING, opener=private_opener) as fdesc:
             fdesc.write(content)
 
     def __str__(self):
