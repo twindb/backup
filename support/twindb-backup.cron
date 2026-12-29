@@ -1,5 +1,5 @@
-# The tool is in the uv virtual environment in /opt/twindb-backup. See docs/installation.rst.
-PATH=/opt/twindb-backup/bin:/usr/local/bin:/usr/bin:/bin
+# The package installs the tool as /usr/bin/twindb-backup. See docs/installation.rst.
+PATH=/usr/local/bin:/usr/bin:/bin
 @hourly  root twindb-backup backup hourly
 @daily   root twindb-backup backup daily
 # For S3 files with daily backups, keep run_weekly and run_monthly enabled

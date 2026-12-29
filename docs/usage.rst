@@ -156,7 +156,7 @@ schedule for those three intervals.
 
 .. code-block:: text
 
-    PATH=/opt/twindb-backup/bin:/usr/local/bin:/usr/bin:/bin
+    PATH=/usr/local/bin:/usr/bin:/bin
     @daily root twindb-backup backup daily
 
 After each successful daily file upload, TwinDB Backup looks for a weekly
@@ -282,11 +282,11 @@ It's not feasible to run incremental backup let's say every five minutes.
 
 To keep `Recovery Point Objective`_ minimal it is recommended take incremental copies every hour
 and additionally copy binlogs every five minutes. The cron configuration should look like this.
-Its ``PATH`` line lets cron find the tool in the virtual environment from :ref:`installation`.
+Its ``PATH`` line lets cron find the tool where :ref:`installation` puts it.
 
 .. code-block:: console
 
-    PATH=/opt/twindb-backup/bin:/usr/local/bin:/usr/bin:/bin
+    PATH=/usr/local/bin:/usr/bin:/bin
     */5      root twindb-backup backup --binlogs-only hourly
     @hourly  root twindb-backup backup hourly
     @daily   root twindb-backup backup daily
@@ -410,7 +410,7 @@ Define it in the same file.
 .. code-block:: console
 
     MAILTO = alerts@yourdomain.com
-    PATH=/opt/twindb-backup/bin:/usr/local/bin:/usr/bin:/bin
+    PATH=/usr/local/bin:/usr/bin:/bin
     @hourly  root twindb-backup backup hourly
     @daily   root twindb-backup backup daily
     @weekly  root twindb-backup backup weekly
