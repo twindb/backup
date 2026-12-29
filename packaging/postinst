@@ -9,18 +9,32 @@ set -e
 
 SUPPORT_DIR=/opt/twindb-backup/support
 
+staged=
+trap '[ -z "$staged" ] || rm -f "$staged"' EXIT
+
+# A symlink whose target is missing is present too.
+is_present() {
+    [ -e "$1" ] || [ -L "$1" ]
+}
+
 # create_if_absent <mode> <template> <file>
 create_if_absent() {
-    # -L: a symlink whose target is missing is there too.
-    if [ -e "$3" ] || [ -L "$3" ]; then
+    if is_present "$3"; then
         echo "Keeping $3"
         return
     fi
     # The file appears complete or not at all, whenever this script is interrupted.
-    # cron ignores the temporary one: its name has a dot.
-    install -m "$1" "$2" "$3.dpkg-new"
-    sync "$3.dpkg-new"
-    mv "$3.dpkg-new" "$3"
+    # cron ignores the staged one: its name has a dot.
+    staged="$3.dpkg-new"
+    install -m "$1" "$2" "$staged"
+    sync "$staged"
+    # Unlike mv, ln never replaces a file that somebody created in the meantime.
+    if ! ln -T "$staged" "$3"; then
+        is_present "$3" || exit 1
+        echo "Keeping $3"
+    fi
+    rm "$staged"
+    staged=
 }
 
 if [ "$1" = configure ]; then
@@ -28,7 +42,9 @@ if [ "$1" = configure ]; then
     # This package has nothing there.
     rm -rf /opt/twindb-backup/embedded
 
-    [ -d /etc/twindb ] || mkdir -m 700 /etc/twindb
+    # A directory that is there already keeps its mode.
+    # shellcheck disable=SC2174  # /etc is always there
+    mkdir -p -m 700 /etc/twindb
     # The config comes first, so cron never runs the tool without one.
     create_if_absent 600 "$SUPPORT_DIR/twindb-backup.cfg" /etc/twindb/twindb-backup.cfg
     create_if_absent 644 "$SUPPORT_DIR/twindb-backup.cron" /etc/cron.d/twindb-backup

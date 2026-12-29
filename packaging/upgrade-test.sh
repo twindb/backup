@@ -38,7 +38,7 @@ $(state)"
 install_old() {
     apt-get -qq install -y --no-install-recommends "${OLD_PACKAGE}" </dev/null >/dev/null
     # 3.3.0 writes bytecode next to its modules when it runs. dpkg doesn't know those files.
-    [[ "$(twindb-backup --version)" == 3.3.0 ]] || fail "3.3.0 doesn't run"
+    check_version 3.3.0
     [[ -n "$(find /opt/twindb-backup -name '*.pyc' -print -quit)" ]] || fail "3.3.0 left no bytecode to clean up"
     find /opt/twindb-backup -mindepth 1 | sort >/tmp/old-tree
 }
@@ -50,10 +50,21 @@ install_new() {
 check_new() {
     [[ "$(dpkg-query --show --showformat='${db:Status-Abbrev}${Version}' twindb-backup)" == "ii ${PACKAGE_VERSION}" ]] \
         || fail "${PACKAGE_VERSION} isn't installed"
-    [[ "$(run_as_cron twindb-backup --version)" == "${TOOL_VERSION}" ]] || fail "the tool doesn't run"
+    check_version "${TOOL_VERSION}"
     left="$(find /opt/twindb-backup -mindepth 1 | sort | comm -12 /tmp/old-tree - | head)"
     [[ -z "${left}" ]] || fail "3.3.0 left files: ${left}"
     check_tree
+}
+
+check_symlink() {
+    [[ "$(readlink "${CRON}")" == /srv/example/cron ]] || fail "it replaced a symlink"
+    [[ ! -e /srv/example/cron ]] || fail "it wrote through a symlink"
+}
+
+# Check that postinst left no temporary file.
+check_unstaged() {
+    staged="$(find /etc/twindb /etc/cron.d -name '*twindb-backup*' ! -path "${CONFIG}" ! -path "${CRON}")"
+    [[ -z "${staged}" ]] || fail "it left ${staged}"
 }
 
 check_removed() {
@@ -105,7 +116,7 @@ check_new
 apt-get -qq purge -y twindb-backup </dev/null
 check_state "The purge after 3.3.0"
 
-echo "==> Installing it where only one of the two files is absent"
+echo "==> Installing it where only the config is absent"
 rm "${CONFIG}"
 cp -p "${CRON}" /tmp/cron
 install_new
@@ -113,12 +124,58 @@ cmp support/twindb-backup.cfg "${CONFIG}"
 [[ "$(stat -c %a "${CONFIG}")" == 600 ]] || fail "the new config's mode isn't 600"
 cmp /tmp/cron "${CRON}"
 apt-get -qq purge -y twindb-backup </dev/null
+
+echo "==> Installing it where only the cron file is absent"
+rm "${CRON}"
 echo "# Changed" >>"${CONFIG}"
 cp -p "${CONFIG}" /tmp/config
-# An administrator's symlink counts as present, even while its target is missing.
+install_new
+cmp support/twindb-backup.cron "${CRON}"
+[[ "$(stat -c %a "${CRON}")" == 644 ]] || fail "the new cron file's mode isn't 644"
+cmp /tmp/config "${CONFIG}"
+apt-get -qq purge -y twindb-backup </dev/null
+
+echo "==> Installing it where the cron file is a symlink without a target"
+# An administrator's symlink counts as present.
 ln -sf /srv/example/cron "${CRON}"
 install_new
 cmp /tmp/config "${CONFIG}"
-[[ "$(readlink "${CRON}")" == /srv/example/cron && ! -e /srv/example/cron ]] || fail "it wrote through a symlink"
+check_symlink
+apt-get -qq purge -y twindb-backup </dev/null
+
+echo "==> Installing it while an administrator creates both files"
+# postinst runs this sync once it has found a file absent and has written its own copy next to it.
+# apt's own path for it doesn't have /usr/local/bin.
+rm "${CONFIG}" "${CRON}"
+cat >/usr/local/bin/sync <<'EOF'
+#!/bin/sh
+/usr/bin/sync "$@"
+case "$1" in
+    *.cfg.dpkg-new) cp /tmp/config "${1%.dpkg-new}" ;;
+    *.dpkg-new) ln -s /srv/example/cron "${1%.dpkg-new}" ;;
+esac
+EOF
+chmod 755 /usr/local/bin/sync
+install_new --option "DPkg::Path=${PATH}"
+rm /usr/local/bin/sync
+cmp /tmp/config "${CONFIG}"
+check_symlink
+check_unstaged
+apt-get -qq purge -y twindb-backup </dev/null
+
+echo "==> Installing it where it can't create the files"
+rm "${CONFIG}" "${CRON}"
+printf '#!/bin/sh\necho "ln: no space left on device" >&2\nexit 1\n' >/usr/local/bin/ln
+chmod 755 /usr/local/bin/ln
+if install_new --option "DPkg::Path=${PATH}"; then
+    fail "the install succeeded without a config"
+fi
+rm /usr/local/bin/ln
+[[ ! -e "${CONFIG}" && ! -e "${CRON}" ]] || fail "it went on after an error"
+check_unstaged
+dpkg --configure twindb-backup
+cmp support/twindb-backup.cfg "${CONFIG}"
+cmp support/twindb-backup.cron "${CRON}"
+check_new
 
 echo "The upgrade test passed for ${PACKAGE}"
