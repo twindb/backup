@@ -67,6 +67,9 @@ run_as_cron twindb-backup --config /tmp/files.cfg backup daily
 copy="$(find /tmp/backup -path '*/daily/files/_etc-*.tar.gz')"
 [[ -f "${copy}" ]] || fail "no backup of /etc on the destination"
 cmp "${copy}" "/var/backup/local/${copy#/tmp/backup/}"
+# The copies have what only root can read, such as /etc/shadow.
+readable="$(find /var/backup -perm /077 | head)"
+[[ -z "${readable}" ]] || fail "other users can read the local copies: ${readable}"
 run_as_cron twindb-backup --config /tmp/files.cfg restore file "${copy}" --dst /tmp/restored >/dev/null
 diff -r /etc/apt /tmp/restored/etc/apt
 
