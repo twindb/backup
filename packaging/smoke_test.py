@@ -32,14 +32,8 @@ def normalize(name):
 
 
 def runtime_versions(lock):
-    """
-    Collect what the project requires at run time, directly or not. Development groups aren't followed.
-
-    :param lock: The parsed ``uv.lock``.
-    :type lock: dict
-    :return: Locked versions by distribution name.
-    :rtype: dict
-    """
+    """Return the locked versions, by name, of what the project requires at run time, directly or not."""
+    # Development groups are in keys that this doesn't read.
     packages = {}
     for package in lock["package"]:
         packages.setdefault(package["name"], []).append(package)
@@ -61,12 +55,7 @@ def runtime_versions(lock):
 
 
 def check_distributions():
-    """
-    Compare the installed distributions with uv.lock.
-
-    :return: Failures.
-    :rtype: list
-    """
+    """Compare the installed distributions with uv.lock and return the failures."""
     with open(SOURCE_DIR / "uv.lock", "rb") as lock_file:
         locked = runtime_versions(tomllib.load(lock_file))
     installed = {normalize(dist.name): dist.version for dist in distributions()}
@@ -82,12 +71,7 @@ def check_distributions():
 
 
 def check_imports():
-    """
-    Import every module of the source tree from the package.
-
-    :return: Failures.
-    :rtype: list
-    """
+    """Import every module of the source tree from the package and return the failures."""
     failures = []
     for path in sorted((SOURCE_DIR / "twindb_backup").rglob("*.py")):
         parts = path.relative_to(SOURCE_DIR).with_suffix("").parts
@@ -100,12 +84,7 @@ def check_imports():
 
 
 def check_interpreter():
-    """
-    Check the interpreter's version and that ``twindb_backup`` is in its tree.
-
-    :return: Failures.
-    :rtype: list
-    """
+    """Check the interpreter's version and that twindb_backup is in its tree, and return the failures."""
     failures = []
     version = (SOURCE_DIR / ".python-version").read_text(encoding="utf-8").strip()
     running = ".".join(str(part) for part in sys.version_info[:3])
