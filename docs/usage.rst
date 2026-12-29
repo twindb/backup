@@ -57,6 +57,8 @@ The ``[destination]`` section specifies where to store backup copies.
 
 In the optional ``keep_local_path`` you can specify a local path where the tool will store a local copy of the backup.
 It's useful if you want to stream a MySQL backup to S3 and would like to keep a local copy as well.
+Only root can read the local copies, because a backup has files such as ``/etc/shadow``: the tool creates them with mode
+0600, and the directories that it makes for them with mode 0700. It doesn't change the mode of what is there already.
 
 .. code-block:: ini
 

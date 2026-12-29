@@ -48,6 +48,13 @@ Install the new package over 3.3.0, as above. ``apt`` replaces 3.3.0 in place: t
 configuration stay as they are, and the rest of 3.3.0 goes away. If you removed 3.3.0 without purging it, install the
 new package in the same way.
 
+3.3.0 let every user read the local copies in ``keep_local_path``. New copies are private, but the ones that are there
+and their directories keep their modes. If you have such copies, close their directory to other users:
+
+.. code-block:: console
+
+    chmod 700 /var/backup/local
+
 Upgrade while no backup runs. The upgrade replaces files that a running backup still needs.
 
 3.3.0 depended on ``libtool``, ``logrotate``, ``net-tools`` and ``sudo``. The new package doesn't, so ``apt`` may list

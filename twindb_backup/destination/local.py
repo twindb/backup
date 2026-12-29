@@ -8,19 +8,18 @@ from subprocess import Popen
 
 from twindb_backup import LOG
 from twindb_backup.destination.base_destination import BaseDestination
-from twindb_backup.util import mkdir_p, run_command
+from twindb_backup.util import mkdir_private, private_opener, run_command
 
 
 class Local(BaseDestination):
     """
-    Local destination class.
+    Local destination class. Only the owner has access to the files and directories that it creates.
     """
 
     def __init__(self, path=None):
         super(Local, self).__init__(path)
         self._path = path
         self.remote_path = self.path
-        mkdir_p(self.path)
 
     def get_stream(self, copy):
         """
@@ -40,7 +39,7 @@ class Local(BaseDestination):
         """
         Root path on local file system where local backup copies are stored.
         """
-        mkdir_p(self._path)
+        mkdir_private(self._path)
         return self._path
 
     def read(self, filepath):
@@ -58,7 +57,7 @@ class Local(BaseDestination):
             proc = Popen(
                 ["cat", "-"],
                 stdin=in_stream,
-                stdout=open(osp.join(self.path, filepath), "wb"),
+                stdout=open(osp.join(self.path, filepath), "wb", opener=private_opener),
             )
             proc.wait()
 
@@ -83,7 +82,7 @@ class Local(BaseDestination):
         proc.communicate()
 
     def write(self, content, filepath):
-        with open(osp.join(self.path, filepath), "w") as fdesc:
+        with open(osp.join(self.path, filepath), "w", opener=private_opener) as fdesc:
             fdesc.write(content)
 
     def __str__(self):

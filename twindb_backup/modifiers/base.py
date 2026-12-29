@@ -13,6 +13,9 @@ from twindb_backup.util import StreamedProcess
 class Modifier(object):
     """Base Modifier class"""
 
+    # Options of subprocess.Popen for the modifier command.
+    _modifier_options = {}
+
     def __init__(self, input_stream):
         """
         Base Modifier class that takes input stream, modifies it somehow
@@ -42,7 +45,7 @@ class Modifier(object):
         """
         with self._input as input_stream:
             LOG.debug("Running %s", " ".join(self._modifier_cmd))
-            with StreamedProcess(self._modifier_cmd, stdin=input_stream) as proc:
+            with StreamedProcess(self._modifier_cmd, stdin=input_stream, **self._modifier_options) as proc:
                 yield proc.stdout
 
             if check and proc.returncode:
