@@ -86,3 +86,5 @@ line-length = 120
 [tool.isort]
 profile = "black"
 line_length = 120
+# The library that the tests import, not the packaging/ directory.
+known_third_party = ["packaging"]
