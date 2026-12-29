@@ -33,7 +33,8 @@ The examples of the installed version are in ``/opt/twindb-backup/support``.
 
 The package depends on what a file backup with the default settings runs. Install what your configuration needs
 besides that: ``gpg`` for encryption, or ``pigz``, ``bzip2`` or ``lbzip2`` for another compression program.
-Percona XtraBackup isn't bundled; install it separately for MySQL backups.
+Only MySQL backups need Percona XtraBackup. It isn't bundled: install a version that is compatible with your MySQL
+server separately.
 
 Upgrade from 3.3.0
 ------------------

@@ -118,15 +118,6 @@ For other systems, the upgrade from 3.3.0 and more details see
 Installing TwinDB Backup
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-Install appropriate Percona XtraBackup version (2.4 for MySQL 5.6, 5.7 or 8.0 for MySQL 8.0).
-
-.. code-block:: console
-
-    # Download the package
-    wget https://downloads.percona.com/downloads/Percona-XtraBackup-2.4/Percona-XtraBackup-2.4.26/binary/debian/focal/x86_64/percona-xtrabackup-24_2.4.26-1.focal_amd64.deb
-    # Install XtraBackup
-    apt install ./percona-xtrabackup-24_2.4.26-1.focal_amd64.deb
-
 Download the TwinDB Backup package from the assets of a `release <https://github.com/twindb/backup/releases>`_
 after 3.3.0, and install it as root. Replace ``<version>`` with the release.
 
@@ -139,6 +130,9 @@ after 3.3.0, and install it as root. Replace ``<version>`` with the release.
 
 The tool is ``/usr/bin/twindb-backup``. The package creates the configuration file ``/etc/twindb/twindb-backup.cfg``
 and the cron configuration ``/etc/cron.d/twindb-backup``, unless they exist, and never changes them afterwards.
+
+Only MySQL backups need Percona XtraBackup. It isn't bundled: install a version that is compatible with your MySQL
+server separately.
 
 If 3.3.0 is installed, install the package over it. **Never purge 3.3.0:** its purge script deletes both files.
 
