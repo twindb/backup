@@ -74,18 +74,18 @@ clean-docs:
 
 .PHONY: black
 black: ## Fix code style errors
-	$(UV_RUN) black twindb_backup tests
+	$(UV_RUN) black twindb_backup tests packaging
 
 .PHONY: isort
 isort: ## Fix import order errors
-	$(UV_RUN) isort twindb_backup tests
+	$(UV_RUN) isort twindb_backup tests packaging
 
 lint: ## check style with pylint
 	$(UV_RUN) yamllint --no-warnings -f parsable .
-	$(UV_RUN) isort --check-only twindb_backup tests
-	$(UV_RUN) black --diff --check twindb_backup tests
-	$(UV_RUN) pycodestyle twindb_backup
-	$(UV_RUN) pylint twindb_backup
+	$(UV_RUN) isort --check-only twindb_backup tests packaging
+	$(UV_RUN) black --diff --check twindb_backup tests packaging
+	$(UV_RUN) pycodestyle twindb_backup packaging
+	$(UV_RUN) pylint twindb_backup packaging/smoke_test.py
 
 
 test: ## Run tests quickly with the default Python and generate code coverage report
@@ -93,6 +93,28 @@ test: ## Run tests quickly with the default Python and generate code coverage re
 
 test-integration: ## Run integration tests. Must be run in vagrant
 	$(UV_RUN) pytest -xsv tests/integration/
+
+# The .deb is for Ubuntu noble on amd64 only. The platform is explicit, so an arm64 host builds and tests it too.
+PACKAGE_PLATFORM := linux/amd64
+PACKAGER_IMAGE := twindb-backup-packager
+
+.PHONY: package
+package: ## Build the .deb for Ubuntu noble into dist/, in a container (see packaging/README.rst)
+	mkdir -p dist
+	docker build --pull --platform $(PACKAGE_PLATFORM) -t $(PACKAGER_IMAGE) packaging
+	docker run --rm --platform $(PACKAGE_PLATFORM) -e PACKAGE_VERSION_SUFFIX \
+		-v "$(CURDIR)":/src:ro -v "$(CURDIR)/dist":/dist $(PACKAGER_IMAGE)
+
+# The tests install packages and write /etc, so they run in a clean container that is removed afterwards.
+PACKAGE_TEST := docker run --rm --pull always --platform $(PACKAGE_PLATFORM) -v "$(CURDIR)":/src:ro ubuntu:noble bash
+
+.PHONY: package-smoke-test
+package-smoke-test: ## Install the .deb from dist/ on a clean Ubuntu noble and test it
+	$(PACKAGE_TEST) /src/packaging/smoke-test.sh
+
+.PHONY: package-upgrade-test
+package-upgrade-test: ## Upgrade 3.3.0 to the .deb from dist/ on a clean Ubuntu noble, then remove and purge it
+	$(PACKAGE_TEST) /src/packaging/upgrade-test.sh
 
 docs: ## generate Sphinx HTML documentation, including API docs
 	rm -f docs/twindb_backup.rst

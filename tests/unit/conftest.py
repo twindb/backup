@@ -127,6 +127,14 @@ def run_bounded():
 
 
 @pytest.fixture
+def shared_umask():
+    """Give the test the umask that root usually has, which lets every user read new files, and return it."""
+    umask = os.umask(0o022)
+    yield 0o022
+    os.umask(umask)
+
+
+@pytest.fixture
 def cache_dir(tmpdir):
     cache_path = tmpdir.mkdir("cache")
     return cache_path

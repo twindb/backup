@@ -17,6 +17,9 @@ import psutil
 from twindb_backup import DEFAULT_FILE_ENCODING, LOG
 from twindb_backup.exceptions import OperationError
 
+# It lets only the owner access new files and directories.
+PRIVATE_UMASK = 0o077
+
 
 def mkdir_p(path, mode=0o777):
     """
@@ -36,6 +39,35 @@ def mkdir_p(path, mode=0o777):
             pass
         else:
             raise
+
+
+def mkdir_private(path):
+    """
+    Emulate mkdir -p. Only the owner has access to the directories that it creates.
+
+    :param path: Directory path.
+    :type path: str
+    """
+    # os.makedirs() gives its mode only to the last directory. The umask covers its parents too.
+    umask = os.umask(PRIVATE_UMASK)
+    try:
+        mkdir_p(path)
+    finally:
+        os.umask(umask)
+
+
+def private_opener(path, flags):
+    """
+    Open a file for ``open(..., opener=private_opener)``. Only the owner has access to a file that this creates.
+
+    :param path: File path.
+    :type path: str
+    :param flags: Flags of ``os.open()``.
+    :type flags: int
+    :return: File descriptor.
+    :rtype: int
+    """
+    return os.open(path, flags, 0o600)
 
 
 def ensure_empty(path):
@@ -96,6 +128,7 @@ class StreamedProcess:
     :param command: Command to run.
     :type command: list
     :param stdin: The command's standard input, as ``subprocess.Popen`` takes it.
+    :param options: Other options of ``subprocess.Popen``, such as ``umask``.
     :raise OSError: if the command can't be started.
 
     Example::
@@ -106,10 +139,11 @@ class StreamedProcess:
             LOG.error("tar failed: %s", tar.stderr)
     """
 
-    def __init__(self, command, stdin=None):
+    def __init__(self, command, stdin=None, **options):
         """Prepare to run ``command``; it starts when the ``with`` block is entered."""
         self._command = command
         self._stdin = stdin
+        self._options = options
         self._proc = None
         self._stderr_file = None
         self.returncode = None
@@ -125,7 +159,9 @@ class StreamedProcess:
         self._stderr_file = tempfile.TemporaryFile()
         try:
             # The command comes from the configuration or the code, never from a shell string.
-            self._proc = Popen(self._command, stdin=self._stdin, stdout=PIPE, stderr=self._stderr_file)  # nosec B603
+            self._proc = Popen(  # nosec B603
+                self._command, stdin=self._stdin, stdout=PIPE, stderr=self._stderr_file, **self._options
+            )
         except BaseException:
             self._stderr_file.close()
             raise

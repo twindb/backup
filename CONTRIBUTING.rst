@@ -136,6 +136,31 @@ To change a dependency:
 To upgrade within the existing ranges, run ``uv lock --upgrade-package <name>`` for one package,
 or ``make upgrade-requirements`` (``uv lock --upgrade``) for all of them. Then follow steps 3 and 4.
 
+Package
+-------
+
+CI builds the .deb for Ubuntu noble on every pull request, tests it and uploads it as an artifact of the Package
+workflow. To do the same locally you need Docker. Everything runs in containers, for amd64:
+
+.. code-block:: console
+
+    $ PACKAGE_VERSION_SUFFIX=+local make package
+    $ make package-smoke-test
+    $ make package-upgrade-test
+
+``packaging/README.rst`` describes how the package is built and what the tests check.
+
+Version
+-------
+
+bumpversion updates the version everywhere, the install commands in ``README.rst`` and ``docs/installation.rst``
+included, and commits the change. Its rules are in ``setup.cfg``. It doesn't start on Python 3.15, so run it on 3.14
+(``major``, ``minor`` or ``patch``):
+
+.. code-block:: console
+
+    $ uv tool run --python 3.14 --from bump2version bumpversion minor
+
 Pull Request Guidelines
 -----------------------
 
@@ -146,4 +171,4 @@ Before you submit a pull request, check that it meets these guidelines:
   Put your new functionality into a function with a docstring, and add the feature to the list in ``README.rst``.
 - The pull request should work for Python 3.15, which CI and the documented install use.
 - If the pull request changes dependencies, it should include the updated ``uv.lock``.
-- Check that the Tests workflow passes on your pull request in GitHub Actions.
+- Check that the Tests and Package workflows pass on your pull request in GitHub Actions.

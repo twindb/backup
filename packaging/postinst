@@ -1,0 +1,51 @@
+#!/bin/sh
+#
+# Create the config and the cron file, each only if it is absent.
+#
+# Neither is a file of the package, and there is no postrm. So nothing changes or deletes them later: no upgrade,
+# no removal and no purge.
+
+set -e
+
+SUPPORT_DIR=/opt/twindb-backup/support
+
+staged=
+trap '[ -z "$staged" ] || rm -f "$staged"' EXIT
+
+# A symlink whose target is missing is present too.
+is_present() {
+    [ -e "$1" ] || [ -L "$1" ]
+}
+
+# create_if_absent <mode> <template> <file>
+create_if_absent() {
+    if is_present "$3"; then
+        echo "Keeping $3"
+        return
+    fi
+    # The file appears complete or not at all, whenever this script is interrupted.
+    # cron ignores the staged one: its name has a dot.
+    staged="$3.dpkg-new"
+    install -m "$1" "$2" "$staged"
+    sync "$staged"
+    # Unlike mv, ln never replaces a file that somebody created in the meantime.
+    if ! ln -T "$staged" "$3"; then
+        is_present "$3" || exit 1
+        echo "Keeping $3"
+    fi
+    rm "$staged"
+    staged=
+}
+
+if [ "$1" = configure ]; then
+    # 3.3.0's tree. dpkg deletes its files on an upgrade, but not the bytecode that 3.3.0 wrote when it ran.
+    # This package has nothing there.
+    rm -rf /opt/twindb-backup/embedded
+
+    # A directory that is there already keeps its mode.
+    # shellcheck disable=SC2174  # /etc is always there
+    mkdir -p -m 700 /etc/twindb
+    # The config comes first, so cron never runs the tool without one.
+    create_if_absent 600 "$SUPPORT_DIR/twindb-backup.cfg" /etc/twindb/twindb-backup.cfg
+    create_if_absent 644 "$SUPPORT_DIR/twindb-backup.cron" /etc/cron.d/twindb-backup
+fi
