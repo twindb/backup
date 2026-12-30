@@ -33,6 +33,9 @@ jobs:
       - name: "Test the upgrade from 3.3.0, removal and purge"
         run: "make package-upgrade-test"
 
+      - name: "Test backups to S3 and restores, with a stand-in for S3"
+        run: "make package-s3-test"
+
       - name: "Upload the package"
         uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"  # v7.0.2
         with:

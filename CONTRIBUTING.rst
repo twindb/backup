@@ -147,6 +147,7 @@ workflow. To do the same locally you need Docker. Everything runs in containers,
     $ PACKAGE_VERSION_SUFFIX=+local make package
     $ make package-smoke-test
     $ make package-upgrade-test
+    $ make package-s3-test
 
 ``packaging/README.rst`` describes how the package is built and what the tests check.
 
