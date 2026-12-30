@@ -102,6 +102,20 @@ def fixture_no_secret_key(tmp_path, monkeypatch):
     subprocess.run(command, check=True)  # nosec B603 - see above
 
 
+@pytest.fixture(name="fake_cat")
+def fixture_fake_cat(tmp_path, monkeypatch):
+    """Return a function that puts a shell script in the place of the cat that reads a local copy."""
+
+    def install(script):
+        programs = tmp_path / "bin"
+        programs.mkdir()
+        (programs / "cat").write_text(f"#!/bin/sh\n{script}\n")
+        (programs / "cat").chmod(0o755)
+        monkeypatch.setenv("PATH", f"{programs}:{os.environ['PATH']}")
+
+    return install
+
+
 def check_failure(result):
     """Check what every failed restore has in common."""
     assert result.code == 1
@@ -159,19 +173,29 @@ def test_unreadable_local_copy(restore, request, encrypted):
     assert "Is a directory" in result.last_line
 
 
-def test_read_error(restore, archive, tmp_path, monkeypatch):
-    """A disk can also fail in the middle of a copy."""
-    programs = tmp_path / "bin"
-    programs.mkdir()
-    (programs / "cat").write_text('#!/bin/sh\nhead -c 500000 "$1"\necho "Input/output error" >&2\nexit 1\n')
-    (programs / "cat").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{programs}:{os.environ['PATH']}")
-    result = restore(archive)
+@pytest.mark.parametrize("encrypted", [False, True])
+def test_read_error(restore, archive, request, fake_cat, encrypted):
+    """A disk can also fail in the middle of a copy. Then gpg fails too, but it isn't the reason."""
+    gpg = request.getfixturevalue("gpg_config") if encrypted else None
+    fake_cat('head -c 500000 "$1"\necho "Input/output error" >&2\nexit 1')
+    result = restore(encrypt(archive, gpg.recipient) if gpg else archive, gpg)
 
     check_failure(result)
     assert 0 < len(result.files) < len(MEMBERS)
     assert "Failed to read" in result.last_line
     assert "Input/output error" in result.last_line
+
+
+@pytest.mark.parametrize("trap", ["", "trap '' PIPE"])
+def test_reader_stopped(restore, archive, gpg_config, fake_cat, trap):
+    """The reason stays gpg's if the disk was fine, and only the end of gpg stopped the reader."""
+    # An endless copy that starts with a packet of an unknown version, so gpg is the first to give up.
+    fake_cat(f"{trap}\nprintf '\\211'\nexec yes")
+    result = restore(archive, gpg_config)
+
+    check_failure(result)
+    assert "Failed to read" not in result.output
+    assert "gpg" in result.last_line
 
 
 def test_missing_keyring(restore, archive, tmp_path):

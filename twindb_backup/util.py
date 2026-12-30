@@ -6,11 +6,12 @@ Module with helper functions
 import errno
 import multiprocessing
 import os
+import select
 import shutil
 import sys
 import tempfile
-from contextlib import contextmanager
-from subprocess import PIPE, Popen
+from contextlib import contextmanager, suppress
+from subprocess import PIPE, Popen, TimeoutExpired
 
 import psutil
 
@@ -111,7 +112,9 @@ class StreamedProcess:
     with the command's standard output. On normal exit, discard unread
     output in chunks, wait for the command and set ``returncode`` and
     ``stderr``. If the caller raises, stop and reap the command before
-    releasing its input stream.
+    releasing its input stream. ``returncode`` and ``stderr`` are then set
+    only if the command had ended before that by itself, because its failure
+    can be the reason of the caller's.
 
     The command's standard error goes to an anonymous temporary file, not
     to a pipe. A caller usually reads ``stdout`` to its end before it looks
@@ -154,6 +157,17 @@ class StreamedProcess:
         """The command's standard output: a pipe to read in the ``with`` block."""
         return self._proc.stdout
 
+    def _own_returncode(self):
+        """Return the exit code of the command, or None if it is still running."""
+        if not self._proc.stdout.closed:
+            poller = select.poll()
+            poller.register(self._proc.stdout, select.POLLHUP)
+            if poller.poll(0):
+                # The command has closed its output, so it is about to exit.
+                with suppress(TimeoutExpired):
+                    self._proc.wait(timeout=1)
+        return self._proc.poll()
+
     def __enter__(self):
         """Start the command."""
         self._stderr_file = tempfile.TemporaryFile()
@@ -171,6 +185,8 @@ class StreamedProcess:
         """Release the command's pipes before upstream cleanup runs."""
         try:
             if exc_type is not None:
+                # Before the lines below stop the command or break its pipe.
+                self.returncode = self._own_returncode()
                 # A failed consumer (e.g. tar) can leave GPG blocked on stdout
                 # while it still holds the read end of the upstream S3 pipe.
                 self._proc.stdout.close()
@@ -183,6 +199,7 @@ class StreamedProcess:
             self._proc.wait()
             if exc_type is None:
                 self.returncode = self._proc.returncode
+            if self.returncode is not None:
                 self._stderr_file.seek(0)
                 self.stderr = self._stderr_file.read()
         finally:

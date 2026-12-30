@@ -116,6 +116,34 @@ def test_closes_file_on_error(mock_popen, stderr_files):
     mock_popen.return_value.communicate.assert_not_called()
 
 
+def fail_after(script, wait_for=None):
+    """Run a shell script whose caller fails, once the script has written ``wait_for``."""
+    proc = StreamedProcess(["sh", "-c", script])
+    with pytest.raises(RuntimeError):
+        with proc:
+            assert wait_for is None or proc.stdout.read(len(wait_for)) == wait_for
+            raise RuntimeError("the caller failed")
+    return proc
+
+
+@pytest.mark.timeout(30, method="thread")
+@pytest.mark.parametrize("rest", ["", "echo unread; "])
+def test_both_fail(rest):
+    """A caller that failed can find out that the command had failed before it, whatever is left in the pipe."""
+    # The delay makes the caller fail between the end of the output and the end of the command.
+    proc = fail_after(f"echo part; {rest}exec >&-; sleep 0.2; echo reason >&2; exit 3", b"part\n")
+    assert (proc.returncode, proc.stderr) == (3, b"reason\n")
+
+
+@pytest.mark.timeout(30, method="thread")
+@pytest.mark.parametrize("trap", ["", "trap '' PIPE; "])
+@pytest.mark.parametrize("script", ["cat /dev/zero", "echo; exec sleep 60", "echo; exec >&-; exec sleep 60"])
+def test_stopped_command_has_no_result(script, trap):
+    """A command that the caller's failure stopped didn't fail itself, even if it isn't writing any more."""
+    proc = fail_after(trap + script, None if "zero" in script else b"\n")
+    assert (proc.returncode, proc.stderr) == (None, None)
+
+
 def test_command_not_found(tmp_path, stderr_files):
     """A command that can't start raises OSError, and the stderr file is closed."""
     with pytest.raises(OSError):

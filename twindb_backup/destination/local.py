@@ -10,6 +10,7 @@ from subprocess import Popen
 from twindb_backup import DEFAULT_FILE_ENCODING, LOG
 from twindb_backup.destination.base_destination import BaseDestination
 from twindb_backup.destination.exceptions import DestinationError
+from twindb_backup.modifiers.exceptions import ModifierException
 from twindb_backup.util import StreamedProcess, mkdir_private, private_opener, run_command
 
 
@@ -45,8 +46,14 @@ class Local(BaseDestination):
 
         LOG.debug("Reading %s", path)
         # The exit code of cat tells a read error in the middle from the end of the copy.
-        with StreamedProcess(["cat", path]) as cat:
-            yield cat.stdout
+        cat = StreamedProcess(["cat", path])
+        try:
+            with cat:
+                yield cat.stdout
+        except ModifierException:
+            # gpg can fail because cat did, on the part of the copy that it got. Keep its error if cat was fine.
+            if not cat.returncode:
+                raise
         if cat.returncode:
             raise DestinationError(f"Failed to read {path}: {cat.stderr.decode(errors='replace').strip()}")
 
