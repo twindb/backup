@@ -6,7 +6,7 @@ from packaging.requirements import Requirement
 
 import twindb_backup
 
-DEVELOPMENT_ONLY = {"black", "isort", "mock", "moto", "pylint", "pytest", "sphinx", "yamllint"}
+DEVELOPMENT_ONLY = {"black", "flask", "isort", "mock", "moto", "pylint", "pytest", "sphinx", "yamllint"}
 
 
 def test_console_script():
