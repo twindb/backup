@@ -1,6 +1,6 @@
 ---
-# Builds and tests the package of a release and puts it in a draft release. A person reads the draft and publishes it.
-# CONTRIBUTING.rst describes a release. packaging/release.sh has the logic, so it runs without a tag too.
+# Builds and tests the package of a release and puts it in a draft release. A person reads the draft and
+# publishes it, as CONTRIBUTING.rst describes. packaging/release.sh has the logic, so it runs without a tag too.
 name: "Release"
 
 on:

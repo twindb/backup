@@ -166,7 +166,7 @@ Releasing
 ---------
 
 A release has one file, the .deb for Ubuntu noble on amd64. The Release workflow builds and tests it when a version tag
-is pushed, and makes a draft of the GitHub release. A person publishes it.
+is pushed, and makes a draft of the GitHub release. A person reads it and publishes it.
 
 1. On a branch, write the release notes in ``packaging/release-notes/<version>.md``, for users. Start from
    ``git log <last version>..master``, and lay them out like the file of the last release. The package's address is in
@@ -186,10 +186,21 @@ is pushed, and makes a draft of the GitHub release. A person publishes it.
    commit isn't on ``master``, the version has no release notes, or the release is already published. Then it runs what
    a pull request runs, and puts the package that passed in a draft.
 5. If all its jobs are green, read the draft on the `Releases <https://github.com/twindb/backup/releases>`_ page,
-   which shows it to maintainers only, and publish it. Then try the install commands in ``docs/installation.rst``.
+   which shows it to maintainers only. You can still edit its text there.
+6. Publish it with this command, not with the button on the page. It needs ``gh``, logged in as a maintainer:
+
+.. code-block:: console
+
+    $ packaging/release.sh publish 4.0.0
+
+7. Try the install commands in ``docs/installation.rst``.
+
+The command publishes the draft only if the last run of the workflow passed for the commit that the tag is on, no run
+is queued or active, and the package in the draft has the SHA-256 in its notes. The button checks none of this, and a
+draft that is published while the workflow updates it can end up with the notes of one build and the package of another.
 
 If the workflow fails for a reason outside the commit, run it again. It updates the draft, and replaces what you edited
-there. It never changes a published release: to correct one, release another version.
+there. It never changes a release that this command has published: to correct one, release another version.
 
 Pull Request Guidelines
 -----------------------
