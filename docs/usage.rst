@@ -335,7 +335,9 @@ name and use a restore configuration without ``[gpg]``.
 
 To restore a backup, the user running the restore must have access to the
 matching private key through their GnuPG home directory (``~/.gnupg`` by
-default, or the directory specified by ``GNUPGHOME``).
+default, or the directory specified by ``GNUPGHOME``). If the key isn't there,
+the last line of the restore names it: the key ID in the backup and, if the
+public key is in ``keyring``, the fingerprint and the user ID.
 
 You can omit ``secret_keyring`` or leave it empty. `GnuPG 2.1 and later
 <https://gnupg.org/faq/whats-new-in-2.1.html>`_ ignore ``--secret-keyring``.

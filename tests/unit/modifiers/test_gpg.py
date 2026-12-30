@@ -83,6 +83,8 @@ def test_revert_stream(mock_popen, input_file, keyring_file, secret_keyring_file
                 "--decrypt",
                 "--yes",
                 "--batch",
+                "--status-fd",
+                "2",
             ]
             mock_popen.assert_called_once_with(expected_cmd, stdin=gpg.input, stdout=PIPE, stderr=mock.ANY)
 
@@ -107,5 +109,7 @@ def test_no_secret_keyring(mock_popen, input_file, keyring_file, secret_keyring)
                 "--decrypt",
                 "--yes",
                 "--batch",
+                "--status-fd",
+                "2",
             ]
             mock_popen.assert_called_once_with(expected_cmd, stdin=gpg.input, stdout=PIPE, stderr=mock.ANY)

@@ -69,7 +69,18 @@ class Modifier(object):
                 msg = "%s exited with non-zero code." % " ".join(self._unmodifier_cmd)
                 LOG.error(msg)
                 LOG.error(proc.stderr)
-                raise ModifierException(msg)
+                raise ModifierException(self._failure_reason(proc.stderr) or msg)
+
+    def _failure_reason(self, stderr):  # pylint: disable=unused-argument
+        """
+        Find out why the un-modifier command failed.
+
+        :param stderr: What the command wrote to its standard error.
+        :type stderr: bytes
+        :return: The reason in words for the user, or None if it isn't known.
+        :rtype: str
+        """
+        return None
 
     def callback(self, **kwargs):
         """Method that will be called after the stream ends"""

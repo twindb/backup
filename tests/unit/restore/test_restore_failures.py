@@ -18,6 +18,7 @@ pytestmark = pytest.mark.timeout(30, method="thread")
 
 COPY = "host/daily/files/_data-2026-12-29_00_00_00.tar.gz"
 MEMBERS = [f"data/{number:02}" for number in range(16)]
+MISSING = "The secret key for this backup is missing"
 
 
 @pytest.fixture(name="archive", scope="module")
@@ -41,6 +42,17 @@ def run_gpg(*args, **kwargs):
 def encrypt(data, *recipients):
     """Encrypt a backup to one or more keys."""
     return run_gpg("--encrypt", *(f"--recipient={recipient}" for recipient in recipients), input=data)
+
+
+def generate_key(name, passphrase=""):
+    """Make another key in the GnuPG home of the test."""
+    run_gpg("--pinentry-mode=loopback", "--passphrase", passphrase, "--quick-generate-key", name, "rsa2048", "encr")
+
+
+def fingerprint(name):
+    """Return the fingerprint of a key. Its last 16 digits are the key ID that a backup has."""
+    records = [line.split(":") for line in run_gpg("--with-colons", "--list-keys", name).decode().splitlines()]
+    return next(record[9] for record in records if record[0] == "fpr")
 
 
 @pytest.fixture(name="restore")
@@ -74,6 +86,20 @@ def fixture_restore(tmp_path):
     return run
 
 
+@pytest.fixture(name="no_secret_key")
+def fixture_no_secret_key(tmp_path, monkeypatch):
+    """Return a function that moves the test to a GnuPG home without any key."""
+    home = tmp_path / "empty"
+    home.mkdir(mode=0o700)
+
+    def switch():
+        monkeypatch.setenv("GNUPGHOME", str(home))
+
+    yield switch
+    command = [shutil.which("gpgconf"), "--homedir", str(home), "--kill", "gpg-agent"]
+    subprocess.run(command, check=True)  # nosec B603 - see above
+
+
 def check_failure(result):
     """Check what every failed restore has in common."""
     assert result.code == 1
@@ -103,13 +129,14 @@ def test_damaged_backup(restore, archive):
 
 
 def test_damaged_encrypted_backup(restore, archive, gpg_config):
-    """gpg's failure is the reason, not the tar that ran out of input."""
+    """gpg's failure is the reason, not the tar that ran out of input. The secret key isn't missing."""
     backup = encrypt(archive, gpg_config.recipient)
     result = restore(backup[: len(backup) // 2], gpg_config)
 
     check_failure(result)
     assert 0 < len(result.files) < len(MEMBERS)
     assert "gpg" in result.last_line
+    assert MISSING not in result.output
 
 
 def test_corrupt_archive_in_gpg(restore, archive, gpg_config):
@@ -123,3 +150,66 @@ def test_corrupt_archive_in_gpg(restore, archive, gpg_config):
 def test_unreadable_local_copy(restore):
     """A source that ends the program with SystemExit doesn't hide that the restore is incomplete."""
     check_failure(restore(None))
+
+
+def test_missing_secret_key(restore, archive, gpg_config, no_secret_key):
+    """The last line names the key: its ID in the backup, and its fingerprint and user in the keyring."""
+    backup = encrypt(archive, gpg_config.recipient)
+    key = fingerprint(gpg_config.recipient)
+    no_secret_key()
+    result = restore(backup, gpg_config)
+
+    check_failure(result)
+    assert not result.files
+    assert result.last_line.endswith(f"{MISSING}: {key[-16:]} ({key} {gpg_config.recipient})")
+
+
+def test_missing_former_key(restore, archive, gpg_config):
+    """The key is the one of the backup, not the recipient in the configuration."""
+    generate_key("former@example.invalid")
+    backup = encrypt(archive, "former@example.invalid")
+    key = fingerprint("former@example.invalid")
+    run_gpg("--yes", "--delete-secret-and-public-key", key)
+    result = restore(backup, gpg_config)
+
+    check_failure(result)
+    assert result.last_line.endswith(f"{MISSING}: {key[-16:]}")
+
+
+def test_missing_secret_keys(restore, archive, gpg_config, no_secret_key):
+    """One of the keys is enough, so the last line names each."""
+    generate_key("second@example.invalid")
+    recipients = [gpg_config.recipient, "second@example.invalid"]
+    backup = encrypt(archive, *recipients)
+    keys = [fingerprint(recipient) for recipient in recipients]
+    no_secret_key()
+    result = restore(backup, gpg_config)
+
+    check_failure(result)
+    names = [f"{key[-16:]} ({key} {recipient})" for key, recipient in zip(keys, recipients)]
+    assert result.last_line.endswith(f"{MISSING}: {names[0]} or {names[1]}")
+
+
+def test_one_of_two_keys(restore, archive, gpg_config):
+    """A damaged backup isn't blamed on a key that gpg didn't need."""
+    generate_key("second@example.invalid")
+    backup = encrypt(archive, gpg_config.recipient, "second@example.invalid")
+    run_gpg("--yes", "--delete-secret-keys", fingerprint("second@example.invalid"))
+    result = restore(backup[: len(backup) // 2], gpg_config)
+
+    check_failure(result)
+    assert MISSING not in result.output
+
+
+def test_locked_secret_key(restore, archive, gpg_config):
+    """A key that gpg can't unlock isn't missing. gpg reports NO_SECKEY for it too."""
+    home = os.environ["GNUPGHOME"]
+    with open(os.path.join(home, "gpg-agent.conf"), "w", encoding="utf-8") as agent:
+        agent.write("pinentry-program /bin/false\nmax-cache-ttl 0\ndefault-cache-ttl 0\n")
+    subprocess.run([shutil.which("gpgconf"), "--kill", "gpg-agent"], check=True)  # nosec B603 - see above
+    generate_key("locked@example.invalid", passphrase="secret")
+    result = restore(encrypt(archive, "locked@example.invalid"), gpg_config)
+
+    check_failure(result)
+    assert "NO_SECKEY" in result.output
+    assert MISSING not in result.output
