@@ -149,9 +149,39 @@ def test_corrupt_archive_in_gpg(restore, archive, gpg_config):
     assert "tar exited with code 2" in result.last_line
 
 
-def test_unreadable_local_copy(restore):
-    """A source that ends the program with SystemExit doesn't hide that the restore is incomplete."""
-    check_failure(restore(None))
+@pytest.mark.parametrize("encrypted", [False, True])
+def test_unreadable_local_copy(restore, request, encrypted):
+    """The reason is the copy that can't be read, not the gpg or tar that got nothing."""
+    result = restore(None, request.getfixturevalue("gpg_config") if encrypted else None)
+
+    check_failure(result)
+    assert "Failed to read" in result.last_line
+    assert "Is a directory" in result.last_line
+
+
+def test_read_error(restore, archive, tmp_path, monkeypatch):
+    """A disk can also fail in the middle of a copy."""
+    programs = tmp_path / "bin"
+    programs.mkdir()
+    (programs / "cat").write_text('#!/bin/sh\nhead -c 500000 "$1"\necho "Input/output error" >&2\nexit 1\n')
+    (programs / "cat").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{programs}:{os.environ['PATH']}")
+    result = restore(archive)
+
+    check_failure(result)
+    assert 0 < len(result.files) < len(MEMBERS)
+    assert "Failed to read" in result.last_line
+    assert "Input/output error" in result.last_line
+
+
+def test_missing_keyring(restore, archive, tmp_path):
+    """The directory is there already when gpg's settings turn out to be wrong."""
+    keyring = tmp_path / "nonexistent.kbx"
+    result = restore(archive, SimpleNamespace(keyring=keyring, recipient="backup@example.invalid"))
+
+    check_failure(result)
+    assert not result.files
+    assert str(keyring) in result.last_line
 
 
 def test_missing_secret_key(restore, archive, gpg_config, no_secret_key):

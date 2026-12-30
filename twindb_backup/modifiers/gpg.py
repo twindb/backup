@@ -33,7 +33,7 @@ class Gpg(Modifier):
         if os.path.exists(keyring):
             self.keyring = keyring
         else:
-            raise ModifierException("Keyring file %s does not exit" % keyring)
+            raise ModifierException("Keyring file %s does not exist" % keyring)
 
         self.secret_keyring = secret_keyring
         self.recipient = recipient

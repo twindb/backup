@@ -454,21 +454,17 @@ def _extract_tar(input_stream, copy, dst_dir):
     return proc.returncode
 
 
-def restore_from_file(twindb_config, copy, dst_dir):
+def _file_stream(twindb_config, copy):
     """
-    Restore a directory from a backup copy in the directory
+    Find a file backup and decrypt it if gpg is configured.
 
     :param twindb_config: tool configuration
     :type twindb_config: TwinDBBackupConfig
-    :param copy: Instance of BaseCopy or and inheriting classes.
+    :param copy: The backup copy. The one in keep_local_path comes first.
     :type copy: BaseCopy
-    :param dst_dir: Path to destination directory. Must exist and be empty.
-    :type dst_dir: str
-    :raise TwinDBBackupError: if it didn't restore the whole copy. The directory may have a part of it.
+    :return: Context manager with the archive.
+    :raise TwinDBBackupError: if the configuration is wrong.
     """
-    LOG.info("Restoring %s in %s", copy.key, dst_dir)
-    mkdir_p(dst_dir)
-    restore_start = time.time()
     keep_local_path = twindb_config.keep_local_path
 
     if keep_local_path and os.path.exists(osp.join(keep_local_path, copy.key)):
@@ -486,14 +482,30 @@ def restore_from_file(twindb_config, copy, dst_dir):
             secret_keyring=twindb_config.gpg.secret_keyring,
         )
         LOG.debug("Decrypting stream")
-        stream = gpg.revert_stream()
-    else:
-        LOG.debug("Not decrypting the stream")
+        return gpg.revert_stream()
 
+    LOG.debug("Not decrypting the stream")
+    return stream
+
+
+def restore_from_file(twindb_config, copy, dst_dir):
+    """
+    Restore a directory from a backup copy in the directory
+
+    :param twindb_config: tool configuration
+    :type twindb_config: TwinDBBackupConfig
+    :param copy: Instance of BaseCopy or and inheriting classes.
+    :type copy: BaseCopy
+    :param dst_dir: Path to destination directory. Must exist and be empty.
+    :type dst_dir: str
+    :raise TwinDBBackupError: if it didn't restore the whole copy. The directory may have a part of it.
+    """
+    LOG.info("Restoring %s in %s", copy.key, dst_dir)
+    restore_start = time.time()
     try:
-        with stream as handler:
+        mkdir_p(dst_dir)
+        with _file_stream(twindb_config, copy) as handler:
             LOG.debug("handler type: %s", type(handler))
-            LOG.debug("stream type: %s", type(stream))
             tar_code = _extract_tar(handler, copy, dst_dir)
         # tar also fails when gpg or the download did. The end of the stream above has already raised their error,
         # which is the real reason.
