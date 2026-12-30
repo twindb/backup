@@ -15,7 +15,7 @@ define PRINT_HELP_PYSCRIPT
 import re, sys
 
 for line in sys.stdin:
-	match = re.match(r'^([a-zA-Z_-]+):.*?## (.*)$$', line)
+	match = re.match(r'^([a-zA-Z0-9_-]+):.*?## (.*)$$', line)
 	if match:
 		target, help = match.groups()
 		print("%-40s %s" % (target, help))
@@ -85,7 +85,7 @@ lint: ## check style with pylint
 	$(UV_RUN) isort --check-only twindb_backup tests packaging
 	$(UV_RUN) black --diff --check twindb_backup tests packaging
 	$(UV_RUN) pycodestyle twindb_backup packaging
-	$(UV_RUN) pylint twindb_backup packaging/smoke_test.py
+	$(UV_RUN) pylint twindb_backup packaging/smoke_test.py packaging/s3_test.py
 
 
 test: ## Run tests quickly with the default Python and generate code coverage report
@@ -115,6 +115,14 @@ package-smoke-test: ## Install the .deb from dist/ on a clean Ubuntu noble and t
 .PHONY: package-upgrade-test
 package-upgrade-test: ## Upgrade 3.3.0 to the .deb from dist/ on a clean Ubuntu noble, then remove and purge it
 	$(PACKAGE_TEST) /src/packaging/upgrade-test.sh
+
+S3_TEST_IMAGE := twindb-backup-s3-test
+
+.PHONY: package-s3-test
+package-s3-test: ## Back up to a stand-in for S3 and restore, with the .deb from dist/ on a clean Ubuntu noble
+	docker build --pull --platform $(PACKAGE_PLATFORM) --target s3-test -t $(S3_TEST_IMAGE) packaging
+	docker run --rm --platform $(PACKAGE_PLATFORM) -v "$(CURDIR)":/src:ro $(S3_TEST_IMAGE) \
+		bash /src/packaging/s3-test.sh
 
 docs: ## generate Sphinx HTML documentation, including API docs
 	rm -f docs/twindb_backup.rst
