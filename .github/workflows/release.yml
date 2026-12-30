@@ -1,0 +1,75 @@
+---
+# Builds and tests the package of a release and puts it in a draft release. A person reads the draft and publishes it.
+# CONTRIBUTING.rst describes a release. packaging/release.sh has the logic, so it runs without a tag too.
+name: "Release"
+
+on:
+  push:
+    # The tag is the version, without a v.
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: "read"
+
+# Two runs for the same tag don't change its draft at the same time.
+concurrency:
+  group: "release-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: "Check the tag"
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 5
+
+    steps:
+      # With the whole history, to look for the commit on master.
+      - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: "Check the version, the commit, the release notes and the existing releases"
+        run: 'packaging/release.sh check "${GITHUB_REF_NAME}"'
+        env:
+          GH_TOKEN: "${{ github.token }}"
+
+  tests:
+    name: "Lint and unit tests"
+    needs: "check"
+    uses: "./.github/workflows/makefile.yml"
+
+  package:
+    name: "Package"
+    needs: "check"
+    uses: "./.github/workflows/package.yml"
+    with:
+      release: true
+
+  draft:
+    name: "Draft the release"
+    needs: ["tests", "package"]
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 10
+    # The only job that can write. It runs git, gh and packaging/release.sh, and nothing from the dependencies.
+    permissions:
+      contents: "write"
+
+    steps:
+      - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: "Download the tested package"
+        uses: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"  # v8.0.2
+        with:
+          name: "twindb-backup-noble-amd64"
+          path: "dist"
+
+      - name: "Make or update the draft"
+        run: 'packaging/release.sh draft "${GITHUB_REF_NAME}" "${SHA256}"'
+        env:
+          GH_TOKEN: "${{ github.token }}"
+          SHA256: "${{ needs.package.outputs.sha256 }}"
+...
