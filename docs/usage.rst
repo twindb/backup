@@ -319,6 +319,11 @@ If the copy is missing, TwinDB Backup reads from the configured destination.
 With ``[gpg]`` enabled, it decrypts either source before extraction. A decryption
 failure stops the restore without a plaintext retry.
 
+A file restore that fails exits with a non-zero code. It says which directory is
+incomplete, and its last line has the reason. The directory may still hold the
+files that were extracted before the failure, so don't rely on it: empty it before
+you try again.
+
 For a local MySQL incremental restore, TwinDB Backup uses the cached full
 backup when available. Otherwise it looks for the full backup by its exact
 local name and fetches it from the destination if missing.
