@@ -19,6 +19,7 @@ pytestmark = pytest.mark.timeout(30, method="thread")
 COPY = "host/daily/files/_data-2026-12-29_00_00_00.tar.gz"
 MEMBERS = [f"data/{number:02}" for number in range(16)]
 MISSING = "The secret key for this backup is missing"
+NOT_IN_KEYRING = f"{MISSING}, or gpg can't use it because its public key isn't in the keyring"
 
 
 @pytest.fixture(name="archive", scope="module")
@@ -229,7 +230,45 @@ def test_missing_former_key(restore, archive, gpg_config):
     result = restore(backup, gpg_config)
 
     check_failure(result)
-    assert result.last_line.endswith(f"{MISSING}: {key[-16:]}")
+    assert result.last_line.endswith(f"{NOT_IN_KEYRING} {gpg_config.keyring}: {key[-16:]}")
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_key_not_in_keyring(restore, archive, gpg_config, tmp_path, valid):
+    """gpg has the secret key of an older backup, but uses it only if its public key is in the keyring too."""
+    generate_key("new@example.invalid")
+    keyring = tmp_path / "new.kbx"
+    if valid:
+        new_key = run_gpg("--export", "new@example.invalid")
+        run_gpg("--no-default-keyring", "--keyring", str(keyring), "--import", input=new_key)
+    else:
+        keyring.write_text("not a keyring")
+    backup = encrypt(archive, gpg_config.recipient)
+    result = restore(backup, SimpleNamespace(keyring=keyring, recipient="new@example.invalid"))
+
+    check_failure(result)
+    key_id = fingerprint(gpg_config.recipient)[-16:]
+    assert result.last_line.endswith(f"{NOT_IN_KEYRING} {keyring}: {key_id}")
+
+
+@pytest.mark.parametrize("setting", ["agent-program /nonexistent", "no-autostart"])
+def test_no_agent(restore, archive, gpg_config, setting):
+    """The key is there, but gpg can't ask its agent for it. A second key that isn't in the keyring doesn't matter."""
+    generate_key("former@example.invalid")
+    recipients = [gpg_config.recipient, "former@example.invalid"]
+    backup = encrypt(archive, *recipients)
+    key, former = map(fingerprint, recipients)
+    run_gpg("--yes", "--delete-secret-and-public-key", former)
+    subprocess.run([shutil.which("gpgconf"), "--kill", "gpg-agent"], check=True)  # nosec B603 - see above
+    with open(os.path.join(os.environ["GNUPGHOME"], "gpg.conf"), "w", encoding="utf-8") as config:
+        config.write(f"{setting}\n")
+    result = restore(backup, gpg_config)
+
+    check_failure(result)
+    names = f"{key[-16:]} ({key} {gpg_config.recipient}) or {former[-16:]}"
+    assert result.last_line.endswith(
+        f"gpg-agent doesn't run, and gpg needs it for the secret key of this backup: {names}"
+    )
 
 
 def test_missing_secret_keys(restore, archive, gpg_config, no_secret_key):
