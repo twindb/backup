@@ -31,6 +31,13 @@ one, because they write ``/opt``, ``/etc`` and ``/usr/bin``.
 ``s3-test.sh``, ``s3_test.py``
     Test backups to S3 and restores (``make package-s3-test``).
 
+``release.sh``
+    Checks that a tag can be released, and makes or updates the draft of its GitHub release. The Release workflow runs
+    it, and it installs nothing. ``tests/unit/test_release.py`` tests it.
+
+``release-notes/``
+    The text of each release, from 4.0.0 on. ``CONTRIBUTING.rst`` describes a release.
+
 The S3 test
 -----------
 
@@ -73,6 +80,8 @@ The version is ``twindb_backup.__version__`` and the package revision, ``3.3.0-1
 build that isn't a release: ``+local`` builds ``3.3.0+local-1``, and CI's builds are
 ``3.3.0+ci.<run number>.<run attempt>-1``. They sort above ``3.3.0-1`` and below ``3.3.1-1``. The suffix doesn't change
 what ``twindb-backup --version`` prints.
+
+The Release workflow builds without a suffix, so a release's package is ``4.0.0-1``.
 
 While ``__version__`` is 3.3.0, a build without a suffix has the version of 3.3.0's own package. ``apt`` doesn't
 upgrade 3.3.0 to it, and ``make package-upgrade-test`` refuses it.

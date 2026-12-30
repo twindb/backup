@@ -162,6 +162,35 @@ included, and commits the change. Its rules are in ``setup.cfg``. It doesn't sta
 
     $ uv tool run --python 3.14 --from bump2version bumpversion minor
 
+Releasing
+---------
+
+A release has one file, the .deb for Ubuntu noble on amd64. The Release workflow builds and tests it when a version tag
+is pushed, and makes a draft of the GitHub release. A person publishes it.
+
+1. On a branch, write the release notes in ``packaging/release-notes/<version>.md``, for users. Start from
+   ``git log <last version>..master``, and lay them out like the file of the last release. The package's address is in
+   them, and ``@SHA256@`` where its SHA-256 goes. GitHub shows a line break in a release as a line break, so don't wrap
+   the lines.
+2. On the same branch, bump the version as in `Version`_. Open a pull request with both and merge it.
+   From then on the install commands in the docs name the new version, which works only after the last step.
+3. Tag the merge commit on ``master`` with the version, without a ``v``, and push the tag:
+
+.. code-block:: console
+
+    $ git fetch origin
+    $ git tag 4.0.0 origin/master
+    $ git push origin 4.0.0
+
+4. Wait for the Release workflow. It stops before it builds anything if the tag isn't the version at that commit, the
+   commit isn't on ``master``, the version has no release notes, or the release is already published. Then it runs what
+   a pull request runs, and puts the package that passed in a draft.
+5. If all its jobs are green, read the draft on the `Releases <https://github.com/twindb/backup/releases>`_ page,
+   which shows it to maintainers only, and publish it. Then try the install commands in ``docs/installation.rst``.
+
+If the workflow fails for a reason outside the commit, run it again. It updates the draft, and replaces what you edited
+there. It never changes a published release: to correct one, release another version.
+
 Pull Request Guidelines
 -----------------------
 
