@@ -44,9 +44,11 @@ def encrypt(data, *recipients):
     return run_gpg("--encrypt", *(f"--recipient={recipient}" for recipient in recipients), input=data)
 
 
-def generate_key(name, passphrase=""):
+def generate_key(name, passphrase=None):
     """Make another key in the GnuPG home of the test."""
-    run_gpg("--pinentry-mode=loopback", "--passphrase", passphrase, "--quick-generate-key", name, "rsa2048", "encr")
+    run_gpg(
+        "--pinentry-mode=loopback", "--passphrase", passphrase or "", "--quick-generate-key", name, "rsa2048", "encr"
+    )
 
 
 def fingerprint(name):
@@ -129,7 +131,7 @@ def test_damaged_backup(restore, archive):
 
 
 def test_damaged_encrypted_backup(restore, archive, gpg_config):
-    """gpg's failure is the reason, not the tar that ran out of input. The secret key isn't missing."""
+    """The reason is gpg's failure, not the tar that ran out of input. The secret key isn't missing."""
     backup = encrypt(archive, gpg_config.recipient)
     result = restore(backup[: len(backup) // 2], gpg_config)
 
@@ -207,7 +209,7 @@ def test_locked_secret_key(restore, archive, gpg_config):
     with open(os.path.join(home, "gpg-agent.conf"), "w", encoding="utf-8") as agent:
         agent.write("pinentry-program /bin/false\nmax-cache-ttl 0\ndefault-cache-ttl 0\n")
     subprocess.run([shutil.which("gpgconf"), "--kill", "gpg-agent"], check=True)  # nosec B603 - see above
-    generate_key("locked@example.invalid", passphrase="secret")
+    generate_key("locked@example.invalid", passphrase=os.urandom(8).hex())
     result = restore(encrypt(archive, "locked@example.invalid"), gpg_config)
 
     check_failure(result)

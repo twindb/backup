@@ -4,7 +4,7 @@ Module defines modifier that implements asymmetric encryption with gpg
 """
 
 import os
-from subprocess import DEVNULL, PIPE, run
+from subprocess import DEVNULL, PIPE, run  # nosec B404 - runs only gpg
 
 from twindb_backup.modifiers.base import Modifier, ModifierException
 

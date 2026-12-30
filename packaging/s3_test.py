@@ -34,13 +34,14 @@ from werkzeug.serving import WSGIRequestHandler, make_server
 SOURCE_DIR = Path(__file__).resolve().parent.parent
 CONFIG = Path("/etc/twindb/twindb-backup.cfg")
 CRON = Path("/etc/cron.d/twindb-backup")
-PLAIN_CONFIG = Path("/tmp/plain.cfg")
+PLAIN_CONFIG = Path("/etc/twindb/plain.cfg")
 PLAIN_BUCKET = "example-plain-backups"
 
 # The tool uploads and copies an archive in parts if it is larger than this.
 MULTIPART_THRESHOLD = 256 * 1024**2
 LARGE = Path("/srv/large")
 EXAMPLE = Path("/srv/example")
+RESTORED = Path("/srv/restored")
 RECIPIENT = "backup@example.com"
 # The secret key isn't on the machine that makes the backups. A restore gets it with GNUPGHOME.
 SECRET_HOME = Path("/root/restore-gnupg")
@@ -443,8 +444,8 @@ class Test:
         for source in (LARGE, EXAMPLE):
             url = self.latest(source)
             check(url in listed, f"twindb-backup ls doesn't list {url}")
-            self.check_restore(source, url, Path(f"/tmp/restored{str(source).replace('/', '-')}"))
-        restored = Path("/tmp/restored-srv-example/srv/example/repository")
+            self.check_restore(source, url, RESTORED / source.name)
+        restored = RESTORED / "example/srv/example/repository"
         run_git("fsck", "--full", "--strict", repository=restored)
         check(run_git("log", repository=restored) == run_git("log"), "the restored repository has another history")
         check(not run_git("status", "--porcelain", repository=restored), "the restored repository has changes")
@@ -471,10 +472,10 @@ class Test:
         """Check a restore from Glacier, before and after S3 has retrieved the copy."""
         step("Restoring an archived copy")
         url = self.latest(EXAMPLE, "monthly")
-        self.check_failure(url, Path("/tmp/archived"), f"{re.escape(url)} is archived. Request a Glacier restore")
+        self.check_failure(url, RESTORED / "archived", f"{re.escape(url)} is archived. Request a Glacier restore")
         key = url.removeprefix(f"s3://{self.bucket}/")
         self.stand_in.client.restore_object(Bucket=self.bucket, Key=key, RestoreRequest={"Days": 1})
-        self.check_restore(EXAMPLE, url, Path("/tmp/archived"))
+        self.check_restore(EXAMPLE, url, RESTORED / "archived")
 
     def missing_key(self):
         """Check that a restore without the secret key names it."""
@@ -482,14 +483,14 @@ class Test:
         encryption_key, fingerprint = self.key
         reason = rf"The secret key for this backup is missing: {encryption_key} \({fingerprint} {RECIPIENT}\)$"
         home = Path(self.config["gpg"]["keyring"]).parent
-        self.check_failure(self.latest(EXAMPLE), Path("/tmp/no-key"), reason, home=home)
+        self.check_failure(self.latest(EXAMPLE), RESTORED / "no-key", reason, home=home)
 
     def damaged_copies(self):
         """Check that a restore of half a backup fails, with encryption and without."""
         step("Restoring damaged backups")
         self.tool.backup(f"twindb-backup --config {PLAIN_CONFIG} backup daily")
         plain = self.latest(EXAMPLE, bucket=PLAIN_BUCKET)
-        self.check_restore(EXAMPLE, plain, Path("/tmp/plain"), config=PLAIN_CONFIG)
+        self.check_restore(EXAMPLE, plain, RESTORED / "plain", config=PLAIN_CONFIG)
 
         damaged = ((self.bucket, CONFIG, "gpg .* exited"), (PLAIN_BUCKET, PLAIN_CONFIG, "tar exited with code 2"))
         for bucket, config, reason in damaged:
@@ -497,7 +498,7 @@ class Test:
             key = url.removeprefix(f"s3://{bucket}/")
             content = self.stand_in.content(bucket, key)
             self.stand_in.client.upload_fileobj(io.BytesIO(content[: len(content) // 2]), bucket, key)
-            destination = Path(f"/tmp/damaged-{bucket}")
+            destination = RESTORED / f"damaged-{bucket}"
             self.check_failure(url, destination, reason, config=config)
             files = len(list(destination.glob("srv/example/data/[01][0-9]")))
             check(0 < files < 16, f"the damaged backup in {bucket} restored {files} of 16 files: this tests nothing")

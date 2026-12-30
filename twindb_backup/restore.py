@@ -445,7 +445,7 @@ def _extract_tar(input_stream, copy, dst_dir):
     cmd = ["tar", "zvxf", "-"]
     LOG.debug("Running %s", " ".join(cmd))
     try:
-        with Popen(cmd, stdin=input_stream, cwd=dst_dir) as proc:
+        with Popen(cmd, stdin=input_stream, cwd=dst_dir) as proc:  # nosec B603 - a fixed command
             proc.communicate()
     except OSError as err:
         raise OperationError(f"Failed to extract {copy.key}: {err}") from err
