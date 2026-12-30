@@ -138,7 +138,7 @@ def test_both_fail(rest):
 @pytest.mark.timeout(30, method="thread")
 @pytest.mark.parametrize("trap", ["", "trap '' PIPE; "])
 @pytest.mark.parametrize("script", ["cat /dev/zero", "echo; exec sleep 60", "echo; exec >&-; exec sleep 60"])
-def test_stopped_command_has_no_result(script, trap):
+def test_stopped_command(script, trap):
     """A command that the caller's failure stopped didn't fail itself, even if it isn't writing any more."""
     proc = fail_after(trap + script, None if "zero" in script else b"\n")
     assert (proc.returncode, proc.stderr) == (None, None)

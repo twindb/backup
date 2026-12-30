@@ -136,6 +136,64 @@ def sha256_of(content):
     return hashlib.sha256(content).hexdigest()
 
 
+class Workflow:
+    """A stand-in for GitHub, which runs release.yml for one release."""
+
+    def __init__(self, release):
+        """Start without any run."""
+        self._release = release
+        self._groups = defaultdict(Lock)
+        self._run_ids = count(1)
+        self._started = []
+
+    def run(self, event, **values):
+        """Run the script of the workflow's last job, as GitHub does: with one run at a time in a concurrency group."""
+        context = {
+            "github.event_name": event,
+            "github.ref": f"refs/tags/{TAG}",
+            "github.run_id": str(next(self._run_ids)),
+            "github.token": "token",
+            "inputs.sha256": "",
+            "needs.package.outputs.sha256": "",
+        } | values
+
+        def expand(text):
+            return re.sub(r"\$\{\{ (\S+) \}\}", lambda match: context[match[1]], text)
+
+        def is_active(step):
+            name, value = re.fullmatch(r"(\S+) == '(\w+)'", step["if"]).groups()
+            return context[name] == value
+
+        with self._groups[expand(WORKFLOW["concurrency"]["group"])]:
+            self._started.append(event)
+            (step,) = [step for step in WORKFLOW["jobs"]["release"]["steps"] if "run" in step and is_active(step)]
+            environment = {name: expand(value) for name, value in step["env"].items()}
+            process = self._release.run("bash", "-e", "-c", step["run"], **environment)
+            if event == "push":
+                conclusion = "failure" if process.returncode else "success"
+                earlier = self._release.state["runs"]
+                self._release.set_state(runs=[["completed", conclusion, self._release.commit_id], *earlier])
+            return process
+
+    def overlap(self, moment, first, second):
+        """Pause the first run at a moment, start the second one, and return the processes of both."""
+        paused, go_on = (self._release.path.with_name(name) for name in ("paused", "go on"))
+        self._release.set_state(meanwhile={"moment": moment, "action": "pause"}, calls=[])
+        self._started.clear()
+        with ThreadPoolExecutor() as pool:
+            runs = [pool.submit(first)]
+            while not paused.exists() and not runs[0].done():
+                time.sleep(0.01)
+            runs.append(pool.submit(second))
+            time.sleep(0.3)
+            started = len(self._started)
+            go_on.touch()
+            processes = [run.result() for run in runs]
+        assert paused.exists(), processes[0].stdout
+        assert started == 1, "the runs overlap"
+        return processes
+
+
 class Release:
     """A repository on a tagged commit of master, with a package in dist/, and its releases."""
 
@@ -144,10 +202,7 @@ class Release:
         self.path = tmp_path / "repository"
         self.package = self.path / "dist" / PACKAGE
         self._state = tmp_path / "state.json"
-        self.paused, self.go_on = (tmp_path / name for name in ("paused", "go on"))
-        self.started = []
-        self._groups = defaultdict(Lock)
-        self._run_ids = count(1)
+        self.workflow = Workflow(self)
         self._bin = tmp_path / "bin"
         self._bin.mkdir()
         (self._bin / "gh").write_text(FAKE_GH, encoding="utf-8")
@@ -230,59 +285,14 @@ class Release:
         """Run the check of a tag."""
         return self.run("check", tag)
 
-    def run_workflow(self, event, **values):
-        """Run the script of the workflow's last job, as GitHub does: with one run at a time in a concurrency group."""
-        context = {
-            "github.event_name": event,
-            "github.ref": f"refs/tags/{TAG}",
-            "github.run_id": str(next(self._run_ids)),
-            "github.token": "token",
-            "inputs.sha256": "",
-            "needs.package.outputs.sha256": "",
-        } | values
-
-        def expand(text):
-            return re.sub(r"\$\{\{ (\S+) \}\}", lambda match: context[match[1]], text)
-
-        def is_active(step):
-            name, value = re.fullmatch(r"(\S+) == '(\w+)'", step["if"]).groups()
-            return context[name] == value
-
-        with self._groups[expand(WORKFLOW["concurrency"]["group"])]:
-            self.started.append(event)
-            (step,) = [step for step in WORKFLOW["jobs"]["release"]["steps"] if "run" in step and is_active(step)]
-            environment = {name: expand(value) for name, value in step["env"].items()}
-            process = self.run("bash", "-e", "-c", step["run"], **environment)
-            if event == "push":
-                conclusion = "failure" if process.returncode else "success"
-                self.set_state(runs=[["completed", conclusion, self.commit_id], *self.state["runs"]])
-            return process
-
     def draft(self, sha256=None):
         """Make or update the draft with the package in dist/, as a push of the tag does."""
         sha256 = sha256_of(self.package.read_bytes()) if sha256 is None else sha256
-        return self.run_workflow("push", **{"needs.package.outputs.sha256": sha256})
+        return self.workflow.run("push", **{"needs.package.outputs.sha256": sha256})
 
     def publish(self, content=CONTENT):
         """Publish the draft, as a person does who has read it when it had a package with this content."""
-        return self.run_workflow("workflow_dispatch", **{"inputs.sha256": sha256_of(content)})
-
-    def overlap(self, moment, first, second):
-        """Pause the first run at a moment, start the second one, and return the processes of both."""
-        self.set_state(meanwhile={"moment": moment, "action": "pause"}, calls=[])
-        self.started.clear()
-        with ThreadPoolExecutor() as pool:
-            runs = [pool.submit(first)]
-            while not self.paused.exists() and not runs[0].done():
-                time.sleep(0.01)
-            runs.append(pool.submit(second))
-            time.sleep(0.3)
-            started = len(self.started)
-            self.go_on.touch()
-            processes = [run.result() for run in runs]
-        assert self.paused.exists(), processes[0].stdout
-        assert started == 1, "the runs overlap"
-        return processes
+        return self.workflow.run("workflow_dispatch", **{"inputs.sha256": sha256_of(content)})
 
     def assert_refused(self, process, reason):
         """The script fails with the reason, and changed no release."""
@@ -494,10 +504,10 @@ def with_package(content, draft):
 
 @pytest.mark.parametrize("moment", ["during the download", "before the publication"])
 def test_draft_during_publish(release, moment):
-    """A run that wants to update the draft waits for the publication, however long it takes. Then it changes nothing."""
+    """A run that wants to update the draft waits for the publication to end. Then it changes nothing."""
     assert release.draft().returncode == 0
     release.package.write_bytes(b"another build")
-    publish, draft = release.overlap(moment, release.publish, release.draft)
+    publish, draft = release.workflow.overlap(moment, release.publish, release.draft)
 
     assert publish.returncode == 0, publish.stdout
     assert release.state["releases"][1:] == [with_package(CONTENT, draft=False)]
@@ -510,7 +520,7 @@ def test_publish_during_draft(release, moment):
     """A publication waits for the run that updates the draft. Then the draft isn't the one that the person read."""
     assert release.draft().returncode == 0
     release.package.write_bytes(b"another build")
-    draft, publish = release.overlap(moment, release.draft, release.publish)
+    draft, publish = release.workflow.overlap(moment, release.draft, release.publish)
 
     assert draft.returncode == 0, draft.stdout
     assert release.state["releases"][1:] == [with_package(b"another build", draft=True)]
@@ -572,7 +582,7 @@ def test_publish_no_hash(release, sha256):
     release.draft()
     release.set_state(calls=[])
     release.assert_refused(
-        release.run_workflow("workflow_dispatch", **{"inputs.sha256": sha256}), f"'{sha256}' isn't a SHA-256"
+        release.workflow.run("workflow_dispatch", **{"inputs.sha256": sha256}), f"'{sha256}' isn't a SHA-256"
     )
 
 
