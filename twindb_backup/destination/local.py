@@ -3,12 +3,15 @@
 Module defines Local destination.
 """
 
+from contextlib import contextmanager
 from os import path as osp
 from subprocess import Popen
 
 from twindb_backup import DEFAULT_FILE_ENCODING, LOG
 from twindb_backup.destination.base_destination import BaseDestination
-from twindb_backup.util import mkdir_private, private_opener, run_command
+from twindb_backup.destination.exceptions import DestinationError
+from twindb_backup.modifiers.exceptions import ModifierException
+from twindb_backup.util import StreamedProcess, mkdir_private, private_opener, run_command
 
 
 class Local(BaseDestination):
@@ -21,6 +24,7 @@ class Local(BaseDestination):
         self._path = path
         self.remote_path = self.path
 
+    @contextmanager
     def get_stream(self, copy):
         """
         Get a PIPE handler with content of the backup copy streamed from
@@ -28,11 +32,30 @@ class Local(BaseDestination):
 
         :param copy: Backup copy
         :type copy: BaseCopy
-        :return:
+        :return: Stream with backup copy
+        :rtype: generator
+        :raise DestinationError: if it can't read the copy.
         """
-        path = "%s/%s" % (self.remote_path, copy.key)
-        cmd = ["cat", path]
-        return run_command(cmd)
+        path = f"{self.remote_path}/{copy.key}"
+        # Without this, gpg would report a copy that can't be opened as one that isn't encrypted.
+        try:
+            with open(path, "rb"):
+                pass
+        except OSError as err:
+            raise DestinationError(f"Failed to read {path}: {err}") from err
+
+        LOG.debug("Reading %s", path)
+        # The exit code of cat tells a read error in the middle from the end of the copy.
+        cat = StreamedProcess(["cat", path])
+        try:
+            with cat:
+                yield cat.stdout
+        except ModifierException:
+            # gpg can fail because cat did, on the part of the copy that it got. Keep its error if cat was fine.
+            if not cat.returncode:
+                raise
+        if cat.returncode:
+            raise DestinationError(f"Failed to read {path}: {cat.stderr.decode(errors='replace').strip()}")
 
     @property
     def path(self):

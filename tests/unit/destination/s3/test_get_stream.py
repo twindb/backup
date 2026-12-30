@@ -23,6 +23,7 @@ from twindb_backup import LOG
 from twindb_backup.cli import main
 from twindb_backup.destination.exceptions import S3DestinationError
 from twindb_backup.destination.s3 import S3
+from twindb_backup.exceptions import OperationError
 from twindb_backup.modifiers.exceptions import ModifierException
 from twindb_backup.restore import restore_from_file
 
@@ -258,11 +259,9 @@ def test_missing_tar(encrypted_restore, tmp_path, monkeypatch, caplog):
     """A tar launch error must reap GPG before joining the blocked S3 writer."""
     (tmp_path / "gpg").symlink_to(shutil.which("gpg"))
     monkeypatch.setenv("PATH", str(tmp_path))
-    with pytest.raises(SystemExit) as caught:
+    with pytest.raises(OperationError, match="Failed to extract .*'tar'"):
         restore_from_file(encrypted_restore, COPY, str(tmp_path / "out"))
 
-    assert caught.value.code == 1
-    assert "Failed to decompress" in caplog.text
     assert "Successfully restored" not in caplog.text
     encrypted_restore.exporter.export.assert_not_called()
     assert not any(child.name() == "gpg" for child in psutil.Process().children())
@@ -281,10 +280,7 @@ def test_tar_rejection(encrypted_restore, tmp_path, caplog, corrupt):
     baseline, _ = tracemalloc.get_traced_memory()
     tracemalloc.reset_peak()
     try:
-        if corrupt:
-            with pytest.raises(ModifierException, match="gpg"):
-                restore_from_file(encrypted_restore, COPY, str(tmp_path / "out"))
-        else:
+        with pytest.raises(ModifierException if corrupt else OperationError, match="gpg" if corrupt else "tar"):
             restore_from_file(encrypted_restore, COPY, str(tmp_path / "out"))
         _, peak = tracemalloc.get_traced_memory()
     finally:
@@ -299,7 +295,7 @@ def test_tar_rejection(encrypted_restore, tmp_path, caplog, corrupt):
 
 @pytest.mark.parametrize("encrypted", [False, True])
 def test_archived_cli(destination, backoff, tmp_path, request, encrypted):
-    """An empty pipe can fail tar and GPG. The CLI must explain the S3 error."""
+    """An empty pipe can fail tar and GPG. The CLI must explain the S3 error, last."""
     key = "host/monthly/files/data.tar.gz" + (".gpg" if encrypted else "")
     cfg = tmp_path / "backup.cfg"
     settings = (
@@ -321,10 +317,11 @@ def test_archived_cli(destination, backoff, tmp_path, request, encrypted):
 
     assert result.exit_code == 1
     assert isinstance(result.exception, SystemExit)
-    assert f"s3://test-bucket/{key}" in result.output
-    assert "request a glacier restore" in result.output.lower()
-    assert "wait for completion" in result.output.lower()
-    assert "retry" in result.output.lower()
+    last_line = result.output.splitlines()[-1]
+    assert f"s3://test-bucket/{key}" in last_line
+    assert "request a glacier restore" in last_line.lower()
+    assert "wait for completion" in last_line.lower()
+    assert "retry" in last_line.lower()
     assert "Successfully restored" not in result.output
     backoff.assert_not_called()
 

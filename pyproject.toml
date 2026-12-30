@@ -46,15 +46,20 @@ dev = [
     "black ~= 26.12",
     "bumpversion ~= 0.6",
     "docker ~= 7.1",
+    # packaging/s3_test.py runs moto's server, and S3 is all it needs. moto's own extra for it, "server", also
+    # installs what the other services need: python-jose and ecdsa, for example, which have known vulnerabilities.
+    "flask ~= 3.1",
+    "flask-cors ~= 6.0",
     "isort ~= 5.10",
     "mock ~= 5.2",
-    "moto ~= 4.1",
+    "moto[s3] ~= 4.1",
     "pycodestyle ~= 2.3",
     "pylint ~= 4.2",
     "pytest ~= 9.2",
     "pytest-cov ~= 7.1",
     "pytest-timeout ~= 2.1",
     "python-magic == 0.4.18",
+    "pyyaml ~= 6.0",
     "runlike ~= 1.4",
     "yamllint ~= 1.23",
 ]

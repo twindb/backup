@@ -1,11 +1,22 @@
 ---
 # Builds the .deb for Ubuntu noble on amd64, tests it in clean containers and uploads it. It publishes nothing.
+# The Release workflow calls it for the package of a release.
 name: "Package"
 
 on:
   push:
     branches: ["master"]
   pull_request: {}
+  workflow_call:
+    inputs:
+      release:
+        description: "Build the package of a release, without a suffix in its version"
+        type: "boolean"
+        default: false
+    outputs:
+      sha256:
+        description: "The SHA-256 of the package that passed the tests"
+        value: "${{ jobs.package.outputs.sha256 }}"
 
 permissions:
   contents: "read"
@@ -15,6 +26,8 @@ jobs:
     name: "Package for noble on amd64"
     runs-on: "ubuntu-24.04"
     timeout-minutes: 30
+    outputs:
+      sha256: "${{ steps.hash.outputs.sha256 }}"
 
     steps:
       - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
@@ -25,13 +38,23 @@ jobs:
       - name: "Build the package"
         run: "make package"
         env:
-          PACKAGE_VERSION_SUFFIX: "+ci.${{ github.run_number }}.${{ github.run_attempt }}"
+          PACKAGE_VERSION_SUFFIX: >-
+            ${{ !inputs.release && format('+ci.{0}.{1}', github.run_number, github.run_attempt) || '' }}
 
       - name: "Test a new install"
         run: "make package-smoke-test"
 
       - name: "Test the upgrade from 3.3.0, removal and purge"
         run: "make package-upgrade-test"
+
+      - name: "Test backups to S3 and restores, with a stand-in for S3"
+        run: "make package-s3-test"
+
+      - name: "Hash the package"
+        id: "hash"
+        run: |
+          sha256="$(sha256sum dist/twindb-backup_*_amd64.deb)"
+          echo "sha256=${sha256%% *}" >>"${GITHUB_OUTPUT}"
 
       - name: "Upload the package"
         uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"  # v7.0.2

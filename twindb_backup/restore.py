@@ -7,7 +7,6 @@ from __future__ import print_function
 
 import errno
 import os
-import sys
 import tempfile
 import time
 from os import path as osp
@@ -19,7 +18,7 @@ from twindb_backup import DEFAULT_FILE_ENCODING, LOG, XBSTREAM_BINARY, XTRABACKU
 from twindb_backup.copy.mysql_copy import MySQLCopy
 from twindb_backup.destination.exceptions import DestinationError
 from twindb_backup.destination.local import Local
-from twindb_backup.exceptions import TwinDBBackupError
+from twindb_backup.exceptions import OperationError, TwinDBBackupError
 from twindb_backup.export import export_info
 from twindb_backup.exporter.base_exporter import ExportCategory, ExportMeasureType
 from twindb_backup.modifiers.gpg import Gpg
@@ -430,20 +429,42 @@ def restore_from_mysql(
     LOG.info("Then you can start MySQL normally.")
 
 
-def restore_from_file(twindb_config, copy, dst_dir):
+def _extract_tar(input_stream, copy, dst_dir):
     """
-    Restore a directory from a backup copy in the directory
+    Extract a gzipped tar archive in a directory.
+
+    :param input_stream: The archive.
+    :param copy: The backup copy, for the error messages.
+    :type copy: BaseCopy
+    :param dst_dir: Path to the directory.
+    :type dst_dir: str
+    :return: Exit code of tar.
+    :rtype: int
+    :raise OperationError: if tar doesn't start.
+    """
+    cmd = ["tar", "zvxf", "-"]
+    LOG.debug("Running %s", " ".join(cmd))
+    try:
+        with Popen(cmd, stdin=input_stream, cwd=dst_dir) as proc:  # nosec B603 - a fixed command
+            proc.communicate()
+    except OSError as err:
+        raise OperationError(f"Failed to extract {copy.key}: {err}") from err
+    if proc.returncode:
+        LOG.error("%s exited with code %d", " ".join(cmd), proc.returncode)
+    return proc.returncode
+
+
+def _file_stream(twindb_config, copy):
+    """
+    Find a file backup and decrypt it if gpg is configured.
 
     :param twindb_config: tool configuration
     :type twindb_config: TwinDBBackupConfig
-    :param copy: Instance of BaseCopy or and inheriting classes.
+    :param copy: The backup copy. The one in keep_local_path comes first.
     :type copy: BaseCopy
-    :param dst_dir: Path to destination directory. Must exist and be empty.
-    :type dst_dir: str
+    :return: Context manager with the archive.
+    :raise TwinDBBackupError: if the configuration is wrong.
     """
-    LOG.info("Restoring %s in %s", copy.key, dst_dir)
-    mkdir_p(dst_dir)
-    restore_start = time.time()
     keep_local_path = twindb_config.keep_local_path
 
     if keep_local_path and os.path.exists(osp.join(keep_local_path, copy.key)):
@@ -461,29 +482,39 @@ def restore_from_file(twindb_config, copy, dst_dir):
             secret_keyring=twindb_config.gpg.secret_keyring,
         )
         LOG.debug("Decrypting stream")
-        stream = gpg.revert_stream()
-    else:
-        LOG.debug("Not decrypting the stream")
+        return gpg.revert_stream()
 
-    with stream as handler:
-        try:
+    LOG.debug("Not decrypting the stream")
+    return stream
+
+
+def restore_from_file(twindb_config, copy, dst_dir):
+    """
+    Restore a directory from a backup copy in the directory
+
+    :param twindb_config: tool configuration
+    :type twindb_config: TwinDBBackupConfig
+    :param copy: Instance of BaseCopy or and inheriting classes.
+    :type copy: BaseCopy
+    :param dst_dir: Path to destination directory. Must exist and be empty.
+    :type dst_dir: str
+    :raise TwinDBBackupError: if it didn't restore the whole copy. The directory may have a part of it.
+    """
+    LOG.info("Restoring %s in %s", copy.key, dst_dir)
+    restore_start = time.time()
+    try:
+        mkdir_p(dst_dir)
+        with _file_stream(twindb_config, copy) as handler:
             LOG.debug("handler type: %s", type(handler))
-            LOG.debug("stream type: %s", type(stream))
-            cmd = ["tar", "zvxf", "-"]
-            LOG.debug("Running %s", " ".join(cmd))
-            with Popen(cmd, stdin=handler, cwd=dst_dir) as proc:
-                cout, cerr = proc.communicate()
-                ret = proc.returncode
-                if ret:
-                    LOG.error("%s exited with code %d", cmd, ret)
-                    if cout:
-                        LOG.error("STDOUT: %s", cout)
-                    if cerr:
-                        LOG.error("STDERR: %s", cerr)
-                    return
-        except (OSError, DestinationError) as err:
-            LOG.error("Failed to decompress %s: %s", copy.key, err)
-            sys.exit(1)
+            tar_code = _extract_tar(handler, copy, dst_dir)
+        # tar also fails when gpg or the download did. The end of the stream above has already raised their error,
+        # which is the real reason.
+        if tar_code:
+            raise OperationError(f"Failed to extract {copy.key}: tar exited with code {tar_code}")
+    except BaseException:
+        # Whatever stopped the restore, its error comes after this one.
+        LOG.error("The restore of %s is incomplete: %s doesn't have all of its files", copy.key, osp.abspath(dst_dir))
+        raise
 
     LOG.info("Successfully restored %s in %s", copy.key, dst_dir)
     export_info(

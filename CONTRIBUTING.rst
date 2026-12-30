@@ -147,6 +147,7 @@ workflow. To do the same locally you need Docker. Everything runs in containers,
     $ PACKAGE_VERSION_SUFFIX=+local make package
     $ make package-smoke-test
     $ make package-upgrade-test
+    $ make package-s3-test
 
 ``packaging/README.rst`` describes how the package is built and what the tests check.
 
@@ -160,6 +161,51 @@ included, and commits the change. Its rules are in ``setup.cfg``. It doesn't sta
 .. code-block:: console
 
     $ uv tool run --python 3.14 --from bump2version bumpversion minor
+
+Releasing
+---------
+
+A release has one file, the .deb for Ubuntu noble on amd64. The Release workflow builds and tests it when a version tag
+is pushed, and makes a draft of the GitHub release. A person reads it and publishes it.
+
+1. On a branch, write the release notes in ``packaging/release-notes/<version>.md``, for users. Start from
+   ``git log <last version>..master``, and lay them out like the file of the last release. The package's address is in
+   them, and ``@SHA256@`` where its SHA-256 goes. GitHub shows a line break in a release as a line break, so don't wrap
+   the lines.
+2. On the same branch, bump the version as in `Version`_. Open a pull request with both and merge it.
+   From then on the install commands in the docs name the new version, which works only after the last step.
+3. Tag the merge commit on ``master`` with the version, without a ``v``, and push the tag:
+
+.. code-block:: console
+
+    $ git fetch origin
+    $ git tag 4.0.0 origin/master
+    $ git push origin 4.0.0
+
+4. Wait for the Release workflow. It stops before it builds anything if the tag isn't the version at that commit, the
+   commit isn't on ``master``, the version has no release notes, or the release is already published. Then it runs what
+   a pull request runs, and puts the package that passed in a draft.
+5. If all its jobs are green, read the draft on the `Releases <https://github.com/twindb/backup/releases>`_ page,
+   which shows it to maintainers only. You can still edit its text there.
+6. Publish it: start the same workflow for the tag, with the SHA-256 of the package from the draft that you have read.
+   The last step of the run that made the draft prints this command with the right SHA-256.
+   ``Run workflow`` on the workflow's page does the same, if you choose the tag there and not a branch:
+
+.. code-block:: console
+
+    $ gh workflow run release.yml --repo twindb/backup --ref 4.0.0 -f sha256=<SHA-256 of the package>
+
+7. Try the install commands in ``docs/installation.rst``.
+
+Don't publish with the button on the release's page. The workflow has one run at a time for a tag, so its publication
+and an update of the draft wait for each other. The button waits for nothing: a draft that is published during an update
+can end up with the notes of one build and the package of another. The workflow also publishes only if the package in the
+draft and its notes have the SHA-256 that you gave, and the run that made the draft passed for the commit that the tag
+is on.
+
+If the workflow fails for a reason outside the commit, run it again. It updates the draft, and replaces what you edited
+there, so read it again before you publish it. GitHub keeps only one waiting run for a tag and cancels an older one.
+The workflow never changes a published release: to correct one, release another version.
 
 Pull Request Guidelines
 -----------------------

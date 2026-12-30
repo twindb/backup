@@ -1,0 +1,99 @@
+---
+# For a new tag, builds and tests the package of the release and puts it in a draft. A person reads the draft, and
+# starts this workflow for the tag to publish it, as CONTRIBUTING.rst describes. packaging/release.sh has the logic, so
+# it runs without a tag too.
+name: "Release"
+run-name: "${{ github.event_name == 'push' && 'Draft' || 'Publish' }} ${{ github.ref_name }}"
+
+on:
+  push:
+    # The tag is the version, without a v.
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: "To publish the release of the tag: the SHA-256 of the package in the draft that you have read"
+        required: true
+        type: "string"
+
+permissions:
+  contents: "read"
+
+# One run at a time for a tag. So nothing publishes a draft while another run changes it, or changes it while it is
+# published. packaging/release.sh relies on this.
+concurrency:
+  group: "release-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: "Check the tag"
+    # Without this job, the ones that need it are skipped too. So a run that publishes has only the last job.
+    if: "github.event_name == 'push'"
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 5
+
+    steps:
+      # With the whole history, to look for the commit on master.
+      - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: "Check the version, the commit, the release notes and the existing releases"
+        run: 'packaging/release.sh check "${GITHUB_REF_NAME}"'
+        env:
+          GH_TOKEN: "${{ github.token }}"
+
+  tests:
+    name: "Lint and unit tests"
+    needs: "check"
+    uses: "./.github/workflows/makefile.yml"
+
+  package:
+    name: "Package"
+    needs: "check"
+    uses: "./.github/workflows/package.yml"
+    with:
+      release: true
+
+  release:
+    name: "Draft or publish the release"
+    needs: ["tests", "package"]
+    if: >-
+      !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      (needs.tests.result == 'success' && needs.package.result == 'success'))
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 10
+    # The only job that can write. It runs git, gh and packaging/release.sh, and nothing from the dependencies.
+    permissions:
+      contents: "write"
+      actions: "read"
+
+    steps:
+      - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: "Download the tested package"
+        if: "github.event_name == 'push'"
+        uses: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"  # v8.0.2
+        with:
+          name: "twindb-backup-noble-amd64"
+          path: "dist"
+
+      - name: "Make or update the draft"
+        if: "github.event_name == 'push'"
+        run: 'packaging/release.sh draft "${GITHUB_REF_NAME}" "${SHA256}"'
+        env:
+          GH_TOKEN: "${{ github.token }}"
+          SHA256: "${{ needs.package.outputs.sha256 }}"
+
+      - name: "Publish the draft"
+        if: "github.event_name == 'workflow_dispatch'"
+        run: 'packaging/release.sh publish "${GITHUB_REF_NAME}" "${SHA256}"'
+        env:
+          GH_TOKEN: "${{ github.token }}"
+          SHA256: "${{ inputs.sha256 }}"
+...
