@@ -187,20 +187,25 @@ is pushed, and makes a draft of the GitHub release. A person reads it and publis
    a pull request runs, and puts the package that passed in a draft.
 5. If all its jobs are green, read the draft on the `Releases <https://github.com/twindb/backup/releases>`_ page,
    which shows it to maintainers only. You can still edit its text there.
-6. Publish it with this command, not with the button on the page. It needs ``gh``, logged in as a maintainer:
+6. Publish it: start the same workflow for the tag, with the SHA-256 of the package from the draft that you have read.
+   The last step of the run that made the draft prints this command with the right SHA-256.
+   ``Run workflow`` on the workflow's page does the same, if you choose the tag there and not a branch:
 
 .. code-block:: console
 
-    $ packaging/release.sh publish 4.0.0
+    $ gh workflow run release.yml --repo twindb/backup --ref 4.0.0 -f sha256=<SHA-256 of the package>
 
 7. Try the install commands in ``docs/installation.rst``.
 
-The command publishes the draft only if the last run of the workflow passed for the commit that the tag is on, no run
-is queued or active, and the package in the draft has the SHA-256 in its notes. The button checks none of this, and a
-draft that is published while the workflow updates it can end up with the notes of one build and the package of another.
+Don't publish with the button on the release's page. The workflow has one run at a time for a tag, so its publication
+and an update of the draft wait for each other. The button waits for nothing: a draft that is published during an update
+can end up with the notes of one build and the package of another. The workflow also publishes only if the package in the
+draft and its notes have the SHA-256 that you gave, and the run that made the draft passed for the commit that the tag
+is on.
 
 If the workflow fails for a reason outside the commit, run it again. It updates the draft, and replaces what you edited
-there. It never changes a release that this command has published: to correct one, release another version.
+there, so read it again before you publish it. GitHub keeps only one waiting run for a tag and cancels an older one.
+The workflow never changes a published release: to correct one, release another version.
 
 Pull Request Guidelines
 -----------------------

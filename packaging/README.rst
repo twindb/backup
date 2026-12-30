@@ -32,8 +32,8 @@ one, because they write ``/opt``, ``/etc`` and ``/usr/bin``.
     Test backups to S3 and restores (``make package-s3-test``).
 
 ``release.sh``
-    Checks that a tag can be released, and makes or updates the draft of its GitHub release, for the Release workflow.
-    A person publishes the draft with it. It installs nothing. ``tests/unit/test_release.py`` tests it.
+    Checks that a tag can be released, makes or updates the draft of its GitHub release, and publishes it when a person
+    asks for that. The Release workflow runs it, and it installs nothing. ``tests/unit/test_release.py`` tests both.
 
 ``release-notes/``
     The text of each release, from 4.0.0 on. ``CONTRIBUTING.rst`` describes a release.
