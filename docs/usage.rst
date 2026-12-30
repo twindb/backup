@@ -335,9 +335,14 @@ name and use a restore configuration without ``[gpg]``.
 
 To restore a backup, the user running the restore must have access to the
 matching private key through their GnuPG home directory (``~/.gnupg`` by
-default, or the directory specified by ``GNUPGHOME``). If the key isn't there,
-the last line of the restore names it: the key ID in the backup and, if the
-public key is in ``keyring``, the fingerprint and the user ID.
+default, or the directory specified by ``GNUPGHOME``). ``gpg`` uses that key
+only if the matching public key is in ``keyring``. So after you change to a new
+key, keep the old public key there for as long as you have backups encrypted to it.
+``gpg`` also needs ``gpg-agent``, which is a package of its own on Ubuntu.
+
+If one of them isn't there, the last line of the restore says so and names the key:
+the key ID in the backup and, if the public key is in ``keyring``, the fingerprint
+and the user ID.
 
 You can omit ``secret_keyring`` or leave it empty. `GnuPG 2.1 and later
 <https://gnupg.org/faq/whats-new-in-2.1.html>`_ ignore ``--secret-keyring``.
