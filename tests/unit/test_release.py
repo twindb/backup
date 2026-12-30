@@ -18,9 +18,11 @@ URL = f"https://github.com/twindb/backup/releases/download/{TAG}/{PACKAGE}"
 NOTES = f"## Ubuntu\n  * Ubuntu noble\n    * {URL}\n    * SHA-256: @SHA256@\n"
 CONTENT = b"the tested package"
 
-# gh with the releases in a file, for the commands and the --jq expressions of release.sh only.
+# gh with the releases in a file, for the commands and the --jq expressions of release.sh only. state["meanwhile"] is
+# what happens at a moment between two changes: a person runs a command or presses the button on the release's page, or
+# a run of the workflow starts.
 FAKE_GH = f"#!{sys.executable}\n" + '''
-import json, os, re, sys
+import json, os, re, subprocess, sys
 from pathlib import Path
 
 state_file = Path(os.environ["FAKE_GH_STATE"])
@@ -35,7 +37,8 @@ def options():
     rest = args[3:]
     while rest:
         name = rest.pop(0)
-        values[name] = None if name in ("--draft", "--verify-tag", "--clobber") or name[0] != "-" else rest.pop(0)
+        flag = "=" in name or name in ("--draft", "--verify-tag", "--clobber") or name[0] != "-"
+        values[name] = None if flag else rest.pop(0)
     return values
 
 
@@ -50,6 +53,24 @@ def add_file(release, path):
     release["files"][Path(path).name] = "damaged" if state.get("damage") else content
 
 
+def meanwhile(moment):
+    """Let a person act at this moment."""
+    global state
+    if state.get("meanwhile", {}).get("moment") != moment:
+        return
+    action = state.pop("meanwhile")["action"]
+    if action == "button":
+        find()["draft"] = False
+        return
+    if action == "run":
+        state["runs"].insert(0, ["queued", "", ""])
+        return
+    state_file.write_text(json.dumps(state))
+    process = subprocess.run(action, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    state = json.loads(state_file.read_text())
+    state["person"] = [process.returncode, process.stdout]
+
+
 if state.get("api_error"):
     sys.exit("gh: HTTP 503")
 if args[:2] == ["api", "--paginate"]:
@@ -59,7 +80,7 @@ if args[:2] == ["api", "--paginate"]:
     for release in state["releases"]:
         print(release["tag"], str(release["draft"]).lower(), " ".join(release["files"]), sep="|")
 elif args[0] == "api":
-    tag = re.fullmatch("repos/example/backup/commits/tags/(.*)", args[1])[1]
+    tag = re.fullmatch("repos/example/backup/commits/refs/tags/(.*)", args[1])[1]
     assert args[2:] == ["--jq", ".sha"]
     print(state["tags"][tag])
 elif args[:2] == ["release", "create"]:
@@ -69,17 +90,33 @@ elif args[:2] == ["release", "create"]:
     release = {"tag": args[2], "draft": True, "title": given["--title"], "notes": notes, "files": {}}
     add_file(release, args[3])
     state["releases"].append(release)
+elif args == ["release", "edit", args[2], "--repo", "example/backup", "--draft=false", "--verify-tag"]:
+    find()["draft"] = False
 elif args[:2] == ["release", "edit"]:
     given = options()
-    assert "--draft" not in given
+    assert not [name for name in given if name.startswith("--draft")]
+    meanwhile("before the notes")
     find().update(title=given["--title"], notes=Path(given["--notes-file"]).read_text())
-    find()["draft"] = not state.get("publish_after_edit")
+    meanwhile("after the notes")
 elif args[:2] == ["release", "upload"]:
+    meanwhile("before the package")
     assert args[3] not in find()["files"] or "--clobber" in options()
     add_file(find(), args[3])
+    meanwhile("after the package")
 elif args[:2] == ["release", "download"]:
     given = options()
+    meanwhile("during the download")
+    if given["--pattern"] not in find()["files"]:
+        sys.exit("no assets match the file pattern")
     (Path(given["--dir"]) / given["--pattern"]).write_text(find()["files"][given["--pattern"]])
+elif args[:2] == ["release", "view"]:
+    assert args[5:] == ["--json", "body", "--jq", ".body"]
+    print(find()["notes"])
+elif args[:2] == ["run", "list"]:
+    selection = ["--workflow", "release.yml", "--branch", "4.0.0", "--limit", "100"]
+    fields = ["--json", "status,conclusion,headSha", "--jq", '.[] | [.status, .conclusion, .headSha] | join("|")']
+    assert args[2:] == ["--repo", "example/backup", *selection, *fields]
+    print(*["|".join(run) for run in state["runs"]], sep="\\n")
 else:
     sys.exit(f"unexpected gh {args}")
 state_file.write_text(json.dumps(state))
@@ -112,7 +149,8 @@ class Release:
         self.git("update-ref", "refs/remotes/origin/master", "HEAD")
         self.git("checkout", "--quiet", "--detach")
         published = {"tag": "3.3.0", "draft": False, "title": "Release 3.3.0", "notes": "", "files": {}}
-        self.set_state(releases=[published], tags={TAG: self.git("rev-parse", "HEAD")}, calls=[])
+        self.commit_id = self.git("rev-parse", "HEAD")
+        self.set_state(releases=[published], tags={TAG: self.commit_id}, runs=[], calls=[])
 
     def git(self, *args):
         """Run git in the repository and return its output."""
@@ -173,14 +211,24 @@ class Release:
         return self.run("check", tag)
 
     def draft(self, sha256=None):
-        """Make or update the draft with the package in dist/."""
-        return self.run("draft", TAG, sha256 or hashlib.sha256(self.package.read_bytes()).hexdigest())
+        """Make or update the draft with the package in dist/, in a run of the workflow."""
+        earlier = self.state["runs"]
+        self.set_state(runs=[["in_progress", "", self.commit_id], *earlier])
+        process = self.run("draft", TAG, sha256 or hashlib.sha256(self.package.read_bytes()).hexdigest())
+        conclusion = "failure" if process.returncode else "success"
+        self.set_state(runs=[["completed", conclusion, self.commit_id], *earlier])
+        return process
+
+    def publish(self):
+        """Publish the draft, as a person does."""
+        return self.run("publish", TAG)
 
     def assert_refused(self, process, reason):
         """The script fails with the reason, and changed no release."""
         assert process.returncode == 1, process.stdout
         assert reason in process.stdout.splitlines()[-1]
-        assert not [call for call in self.state["calls"] if call[0] == "release"]
+        reads = (["release", "view"], ["release", "download"])
+        assert not [call for call in self.state["calls"] if call[0] == "release" and call[:2] not in reads]
 
 
 @pytest.fixture(name="release")
@@ -265,7 +313,7 @@ def test_check_draft(release):
     assert process.returncode == 0, process.stdout
 
 
-@pytest.mark.parametrize("command", ["check", "draft"])
+@pytest.mark.parametrize("command", ["check", "draft", "publish"])
 def test_unknown_releases(release, command):
     """Without an answer from GitHub, the release may be published."""
     release.set_state(api_error=True)
@@ -313,14 +361,44 @@ def test_draft_published(release):
     release.assert_refused(release.draft(), "release 4.0.0 is published")
 
 
-def test_draft_published_meanwhile(release):
-    """The package of a draft that is published during the update stays as it is."""
+MOMENTS = ["before the notes", "after the notes", "before the package", "after the package"]
+
+
+@pytest.mark.parametrize("moment", MOMENTS)
+def test_publish_during_draft(release, moment):
+    """Nobody can publish a draft that the workflow is just updating. Afterwards it is complete."""
+    release.package.write_bytes(b"the package of an earlier run")
+    assert release.draft().returncode == 0
+    release.package.write_bytes(CONTENT)
+    release.set_state(meanwhile={"moment": moment, "action": ["packaging/release.sh", "publish", TAG]})
+    process = release.draft()
+    code, output = release.state["person"]
+
+    assert code == 1
+    assert "the Release workflow is running for 4.0.0" in output.splitlines()[-1]
+    assert process.returncode == 0, process.stdout
+    expected = {
+        "tag": TAG,
+        "draft": True,
+        "title": "Release 4.0.0",
+        "notes": NOTES.replace("@SHA256@", hashlib.sha256(CONTENT).hexdigest()),
+        "files": {PACKAGE: CONTENT.decode()},
+    }
+    assert release.state["releases"][1:] == [expected]
+
+    process = release.publish()
+    assert process.returncode == 0, process.stdout
+    assert release.state["releases"][1:] == [expected | {"draft": False}]
+
+
+@pytest.mark.parametrize("moment", MOMENTS)
+def test_button_during_draft(release, moment):
+    """The button on the release's page can't be locked, but the run fails."""
     release.add(draft=True)
-    release.set_state(publish_after_edit=True)
+    release.set_state(meanwhile={"moment": moment, "action": "button"})
     process = release.draft()
     assert process.returncode == 1
-    assert "release 4.0.0 is published" in process.stdout
-    assert release.state["releases"][1]["files"] == {PACKAGE: "old"}
+    assert "release 4.0.0 is published" in process.stdout.splitlines()[-1]
 
 
 def test_draft_not_tested_package(release):
@@ -367,9 +445,75 @@ def test_draft_damaged_upload(release):
     assert "isn't the tested package" in process.stdout
 
 
-@pytest.mark.parametrize("args", [(), ("check",), ("check", TAG, "more"), ("draft", TAG), ("publish", TAG)])
+def test_publish(release):
+    """A person publishes the draft of a run that passed, and changes nothing else in it."""
+    assert release.draft().returncode == 0
+    draft = release.state["releases"][1]
+    draft["notes"] = "Edited\n" + draft["notes"]
+    release.set_state(releases=[draft])
+    process = release.publish()
+    assert process.returncode == 0, process.stdout
+    assert release.state["releases"] == [draft | {"draft": False}]
+
+
+@pytest.mark.parametrize("status", ["queued", "pending", "waiting", "in_progress"])
+def test_publish_during_run(release, status):
+    """A run that hasn't ended may still change the draft, also if it is an older one that runs again."""
+    release.draft()
+    complete = release.state["runs"][0]
+    for runs in ([[status, "", release.commit_id], complete], [complete, [status, "", release.commit_id]]):
+        release.set_state(runs=runs, calls=[])
+        release.assert_refused(release.publish(), "the Release workflow is running for 4.0.0")
+
+
+def test_run_during_publish(release):
+    """A run that starts while the draft is checked stops the publication."""
+    release.draft()
+    release.set_state(meanwhile={"moment": "during the download", "action": "run"}, calls=[])
+    release.assert_refused(release.publish(), "the Release workflow is running for 4.0.0")
+
+
+@pytest.mark.parametrize(
+    "runs, reason",
+    [
+        ([], "has no run for 4.0.0"),
+        ([["completed", "failure", "tagged"], ["completed", "success", "tagged"]], "failed, or the tag has moved"),
+        ([["completed", "success", "0" * 40]], "failed, or the tag has moved"),
+    ],
+    ids=["none", "failed", "moved tag"],
+)
+def test_publish_without_passed_run(release, runs, reason):
+    """The last run has to have passed for the commit that the tag is on now."""
+    release.draft()
+    runs = [[status, conclusion, commit.replace("tagged", release.commit_id)] for status, conclusion, commit in runs]
+    release.set_state(runs=runs, calls=[])
+    release.assert_refused(release.publish(), reason)
+
+
+@pytest.mark.parametrize(
+    "change, reason",
+    [
+        ({"files": {PACKAGE: "another"}}, "the draft's notes don't have the SHA-256"),
+        ({"notes": NOTES}, "the draft's notes don't have the SHA-256"),
+        ({"files": {}}, f"has no {PACKAGE}"),
+        ({"files": {PACKAGE: CONTENT.decode(), "other.rpm": ""}}, "has other files than"),
+        ({"draft": False}, "release 4.0.0 is published"),
+        ({"tag": "4.0.1"}, "release 4.0.0 has no draft"),
+    ],
+    ids=["other package", "no hash", "no package", "other files", "published", "no draft"],
+)
+def test_publish_incomplete_draft(release, change, reason):
+    """The package and its hash in the notes have to match, and nothing else may be there."""
+    release.draft()
+    release.set_state(releases=[release.state["releases"][1] | change], calls=[])
+    release.assert_refused(release.publish(), reason)
+
+
+@pytest.mark.parametrize(
+    "args", [(), ("check",), ("check", TAG, "more"), ("draft", TAG), ("publish",), ("delete", TAG)]
+)
 def test_usage(release, args):
-    """Anything else than the two commands is an error."""
+    """Anything else than the three commands is an error."""
     process = release.run(*args)
     assert process.returncode == 2
     assert process.stdout.startswith("Usage: ")
