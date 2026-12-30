@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404 - only git and release.sh, in a temporary directory
 import sys
 from pathlib import Path
 
@@ -54,7 +54,8 @@ if state.get("api_error"):
     sys.exit("gh: HTTP 503")
 if args[:2] == ["api", "--paginate"]:
     assert args[2] == "repos/example/backup/releases?per_page=100"
-    assert args[3:] == ["--jq", '.[] | [.tag_name, (.draft | tostring), (.assets | map(.name) | join(" "))] | join("|")']
+    fields = '[.tag_name, (.draft | tostring), (.assets | map(.name) | join(" "))]'
+    assert args[3:] == ["--jq", f'.[] | {fields} | join("|")']
     for release in state["releases"]:
         print(release["tag"], str(release["draft"]).lower(), " ".join(release["files"]), sep="|")
 elif args[0] == "api":
@@ -117,7 +118,8 @@ class Release:
         """Run git in the repository and return its output."""
         identity = ["-c", "user.name=Example", "-c", "user.email=user@example.com", "-c", "commit.gpgsign=false"]
         command = ["git", *identity, *args]
-        return subprocess.run(command, cwd=self.path, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+        git = subprocess.run(command, cwd=self.path, stdout=subprocess.PIPE, text=True, check=True)  # nosec B603
+        return git.stdout.strip()
 
     def commit(self):
         """Commit everything but dist/."""
@@ -151,7 +153,7 @@ class Release:
 
     def run(self, *args):
         """Run release.sh and return the finished process."""
-        return subprocess.run(
+        return subprocess.run(  # nosec B603 B607 - the script under test
             ["packaging/release.sh", *args],
             cwd=self.path,
             env={
@@ -194,7 +196,7 @@ def test_check(release):
 
 
 def test_check_older_commit(release):
-    """master may have moved on since the tag."""
+    """The tagged commit needn't be the last one on master."""
     tagged = release.git("rev-parse", "HEAD")
     release.commit()
     release.git("update-ref", "refs/remotes/origin/master", "HEAD")
@@ -298,6 +300,13 @@ def test_draft_again(release, files):
     assert updated == release.state["releases"][1:]
 
 
+def test_draft_comments(release):
+    """Comments in the release notes are for this repository."""
+    release.write_notes("<!-- markdownlint-disable-file -->\n" + NOTES)
+    assert release.draft().returncode == 0
+    assert release.state["releases"][1]["notes"].startswith("## Ubuntu\n")
+
+
 def test_draft_published(release):
     """A release that was published during the tests stays as it is."""
     release.add(draft=False)
@@ -338,7 +347,7 @@ def test_draft_moved_tag(release):
 
 
 def test_draft_two_drafts(release):
-    """gh would change any one of several drafts."""
+    """With several drafts, gh would change any one of them."""
     release.add(draft=True)
     release.add(draft=True)
     release.assert_refused(release.draft(), "more than one draft")

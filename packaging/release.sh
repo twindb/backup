@@ -75,7 +75,8 @@ draft() {
     work="$(mktemp -d)"
     # shellcheck disable=SC2064 # work is local, so the trap needs its value now
     trap "rm -rf '${work}'" EXIT
-    sed "s/${PLACEHOLDER}/${sha256}/" "${NOTES}" >"${work}/notes.md"
+    # Comments, such as markdownlint's, are for the file in the repository.
+    sed -e "/^<!--.*-->\$/d" -e "s/${PLACEHOLDER}/${sha256}/" "${NOTES}" >"${work}/notes.md"
 
     if [[ -z "${DRAFTS}" ]]; then
         echo "==> Making the draft of release ${TAG}"
