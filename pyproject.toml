@@ -59,6 +59,7 @@ dev = [
     "pytest-cov ~= 7.1",
     "pytest-timeout ~= 2.1",
     "python-magic == 0.4.18",
+    "pyyaml ~= 6.0",
     "runlike ~= 1.4",
     "yamllint ~= 1.23",
 ]

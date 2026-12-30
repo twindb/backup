@@ -1,28 +1,22 @@
 #!/usr/bin/env bash
-#
 # Check that a version can be released, make or update the draft of its GitHub release, and publish it.
-#
-# .github/workflows/release.yml runs these for a new tag, at the tag's commit. They need git, with the history of
-# origin/master, and gh. They never change a published release:
+# .github/workflows/release.yml runs it at the tag's commit: check and draft for a new tag, and publish when a person
+# starts the workflow for the tag. It never changes a published release.
 #
 #   packaging/release.sh check 4.0.0
 #   packaging/release.sh draft 4.0.0 <SHA-256 of the tested package in dist/>
+#   packaging/release.sh publish 4.0.0 <SHA-256 of the package in the draft that the person has read>
 #
-# A person runs this after reading the draft, from any checkout. It needs gh, logged in as a maintainer:
+# GitHub can't change a release on the condition that it is still a draft. So draft and publish must never run at the
+# same time, and the workflow's concurrency group sees to that: it has one run at a time for a tag. Outside of the
+# workflow both refuse to run. The button on the release's page doesn't wait for the workflow, so nobody should use it.
 #
-#   packaging/release.sh publish 4.0.0
-#
-# publish keeps out of the way of draft. GitHub can't change a release on the condition that it is still a draft, so
-# draft alone can't rule out that somebody publishes in the middle of it. But publish refuses while a run of the workflow
-# for the tag is queued or active. Its last check comes right before its only change, and a run that starts after that
-# check needs much longer to get to draft, which then finds the release published. The button on the release's page
-# checks nothing, so nobody should use it.
-#
-# Environment:
-#   GITHUB_REPOSITORY
-#       The repository of the release, owner/name. GitHub Actions sets it. twindb/backup by default.
+# It needs git, with the history of origin/master, and gh. Environment:
+#   GITHUB_REPOSITORY, GITHUB_REF
+#       The repository of the release, owner/name, and the full name of the tag. GitHub Actions sets them.
 #   GH_TOKEN
-#       gh's token, if gh isn't logged in. check only reads. The others need "contents: write", also to see the drafts.
+#       gh's token. check only reads. draft and publish need "contents: write", also to see the drafts, and publish
+#       needs "actions: read".
 
 set -euo pipefail
 
@@ -32,29 +26,10 @@ cd "$(dirname "$0")/.."
 
 # The release notes have this where the package's SHA-256 goes.
 PLACEHOLDER="@SHA256@"
-GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-twindb/backup}"
 
 usage() {
-    echo "Usage: $0 check <tag> | draft <tag> <SHA-256> | publish <tag>" >&2
+    echo "Usage: $0 check <tag> | draft <tag> <SHA-256> | publish <tag> <SHA-256>" >&2
     exit 2
-}
-
-# Print the SHA-256 of a file. macOS may have only shasum.
-hash_file() {
-    if command -v sha256sum >/dev/null; then
-        sha256sum "$1"
-    else
-        shasum -a 256 "$1"
-    fi | cut -d " " -f 1
-}
-
-check_tag() {
-    [[ "${TAG}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "the tag must be a version like 4.0.0, not '${TAG}'"
-}
-
-# Print the commit of the tag on GitHub, also if the tag is annotated.
-tagged_commit() {
-    gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/${TAG}" --jq ".sha" || fail "can't find the tag ${TAG}"
 }
 
 # Print a line for each release of the tag that the token can see, published or not:
@@ -84,19 +59,44 @@ check_draft() {
 
 # Stop unless the package in the draft has the SHA-256 $1, and the draft's notes have it too.
 check_package() {
-    local downloaded notes
-    WORK="${WORK:-$(mktemp -d)}"
+    local notes
     gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --pattern "${PACKAGE}" --dir "${WORK}" --clobber ||
         fail "the draft of release ${TAG} has no ${PACKAGE}"
-    downloaded="$(hash_file "${WORK}/${PACKAGE}")"
+    sha256sum --check --status <<<"$1  ${WORK}/${PACKAGE}" ||
+        fail "the package in the draft of release ${TAG} doesn't have the SHA-256 $1"
     notes="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json body --jq ".body")"
-    [[ "${downloaded}" == "${1:-${downloaded}}" ]] || fail "the draft's ${PACKAGE} isn't the tested package"
-    grep -qF "${downloaded}" <<<"${notes}" || fail "the draft's notes don't have the SHA-256 of its ${PACKAGE}"
+    grep -qF "$1" <<<"${notes}" || fail "the notes in the draft of release ${TAG} don't have the SHA-256 $1"
+}
+
+# Stop unless the tag is on this commit. The full name of the tag also finds the commit of an annotated one.
+check_commit() {
+    local commit tagged
+    commit="$(git rev-parse HEAD)"
+    tagged="$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/${TAG}" --jq ".sha")" ||
+        fail "can't find the tag ${TAG}"
+    [[ "${tagged}" == "${commit}" ]] || fail "the tag ${TAG} is on ${tagged} now, but the tested commit is ${commit}"
+}
+
+# Stop unless the last run that a push of the tag started has passed for this commit. It made the draft.
+check_run() {
+    local run
+    run="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow release.yml --event push --branch "${TAG}" --limit 1 \
+        --json status,conclusion,headSha --jq '.[] | [.status, .conclusion, .headSha] | join("|")')" ||
+        fail "can't list the runs of the Release workflow"
+    [[ "${run}" == "completed|success|$(git rev-parse HEAD)" ]] ||
+        fail "the last run for a push of the tag ${TAG} hasn't passed for this commit: ${run:-there is none}"
+}
+
+# Stop unless this is a run of the workflow for the tag, where nothing else changes the release, with a SHA-256 in $1.
+check_call() {
+    [[ "${GITHUB_REF:-}" == "refs/tags/${TAG}" ]] ||
+        fail "only the Release workflow may do this, in a run for the tag ${TAG}. See CONTRIBUTING.rst"
+    [[ "$1" =~ ^[0-9a-f]{64}$ ]] || fail "'$1' isn't a SHA-256"
 }
 
 check() {
     local version placeholders
-    check_tag
+    [[ "${TAG}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "the tag must be a version like 4.0.0, not '${TAG}'"
     version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' twindb_backup/__init__.py)"
     [[ "${version}" == "${TAG}" ]] || fail "the tag is ${TAG}, but twindb_backup.__version__ is '${version}'"
 
@@ -111,18 +111,14 @@ check() {
 }
 
 draft() {
-    local package="dist/${PACKAGE}" sha256="$1" tagged
-    [[ "${sha256}" =~ ^[0-9a-f]{64}$ ]] || fail "'${sha256}' isn't a SHA-256"
+    local package="dist/${PACKAGE}" sha256="$1"
+    check_call "${sha256}"
     [[ "$(find_package dist)" == "${package}" ]] || fail "dist/ has another package than ${PACKAGE}"
-    [[ "$(hash_file "${package}")" == "${sha256}" ]] || fail "${package} isn't the package that passed the tests"
-
+    sha256sum --check --status <<<"${sha256}  ${package}" || fail "${package} isn't the package that passed the tests"
     # The tests may have taken a while.
     check
-    tagged="$(tagged_commit)"
-    [[ "${tagged}" == "$(git rev-parse HEAD)" ]] ||
-        fail "the tag ${TAG} is on ${tagged} now, but the tested commit is $(git rev-parse HEAD)"
+    check_commit
 
-    WORK="$(mktemp -d)"
     # Comments, such as markdownlint's, are for the file in the repository.
     sed -e "/^<!--.*-->\$/d" -e "s/${PLACEHOLDER}/${sha256}/" "${NOTES}" >"${WORK}/notes.md"
 
@@ -134,7 +130,7 @@ draft() {
         check_draft
         echo "==> Updating the draft of release ${TAG}"
         gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --title "Release ${TAG}" --notes-file "${WORK}/notes.md"
-        # publish can't have run since the check above, but somebody may have used the button.
+        # Somebody may have used the button since.
         check_unpublished
         gh release upload "${TAG}" "${package}" --repo "${GITHUB_REPOSITORY}" --clobber
     fi
@@ -143,36 +139,20 @@ draft() {
     check_package "${sha256}"
     check_unpublished
     echo "The draft of release ${TAG} is ready: https://github.com/${GITHUB_REPOSITORY}/releases"
-    echo "Read it. When this workflow has ended, publish it with: packaging/release.sh publish ${TAG}"
-}
-
-# Stop unless the last run of the Release workflow for the tag passed, for the commit that the tag is on now, and no
-# run is queued or active.
-check_runs() {
-    local tagged runs
-    tagged="$(tagged_commit)"
-    runs="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow release.yml --branch "${TAG}" --limit 100 \
-        --json status,conclusion,headSha --jq '.[] | [.status, .conclusion, .headSha] | join("|")')" ||
-        fail "can't list the runs of the Release workflow"
-    [[ -n "${runs}" ]] || fail "the Release workflow has no run for ${TAG}"
-    if grep -qv "^completed|" <<<"${runs}"; then
-        fail "the Release workflow is running for ${TAG}, and may change the draft. Wait until it ends"
-    fi
-    [[ "${runs%%$'\n'*}" == "completed|success|${tagged}" ]] ||
-        fail "the last run of the Release workflow for ${TAG} failed, or the tag has moved from its commit since"
+    echo "Read it. Then publish it with this command, which has the SHA-256 of its package:"
+    echo "gh workflow run release.yml --repo ${GITHUB_REPOSITORY} --ref ${TAG} -f sha256=${sha256}"
 }
 
 publish() {
-    check_tag
-    check_unpublished
+    local sha256="$1"
+    check_call "${sha256}"
+    check
     [[ -n "${DRAFTS}" ]] || fail "release ${TAG} has no draft"
-    check_runs
     check_draft
-    echo "==> Checking the package in the draft of release ${TAG}"
-    check_package
-    # Again, right before the only change: a run may have started since. See the top of this file.
-    check_runs
-
+    check_commit
+    check_run
+    echo "==> Checking the draft of release ${TAG}"
+    check_package "${sha256}"
     echo "==> Publishing release ${TAG}"
     gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false --verify-tag
 }
@@ -183,12 +163,12 @@ NOTES="packaging/release-notes/${TAG}.md"
 PACKAGE="twindb-backup_${TAG}-1_amd64.deb"
 URL="https://github.com/twindb/backup/releases/download/${TAG}/${PACKAGE}"
 DRAFTS=""
-WORK=""
-trap '[[ -z "${WORK}" ]] || rm -rf "${WORK}"' EXIT
+WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
 
 case "$1:$#" in
 check:2) check ;;
 draft:3) draft "$3" ;;
-publish:2) publish ;;
+publish:3) publish "$3" ;;
 *) usage ;;
 esac

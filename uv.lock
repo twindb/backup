@@ -1817,6 +1817,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-timeout" },
     { name = "python-magic" },
+    { name = "pyyaml" },
     { name = "runlike" },
     { name = "yamllint" },
 ]
@@ -1860,6 +1861,7 @@ dev = [
     { name = "pytest-cov", specifier = "~=7.1" },
     { name = "pytest-timeout", specifier = "~=2.1" },
     { name = "python-magic", specifier = "==0.4.18" },
+    { name = "pyyaml", specifier = "~=6.0" },
     { name = "runlike", specifier = "~=1.4" },
     { name = "yamllint", specifier = "~=1.23" },
 ]
