@@ -235,7 +235,7 @@ def test_missing_former_key(restore, archive, gpg_config):
 
 @pytest.mark.parametrize("valid", [True, False])
 def test_key_not_in_keyring(restore, archive, gpg_config, tmp_path, valid):
-    """gpg has the secret key of an older backup, but uses it only if its public key is in the keyring too."""
+    """The secret key of an older backup is there, but gpg uses it only if the public key is in the keyring too."""
     generate_key("new@example.invalid")
     keyring = tmp_path / "new.kbx"
     if valid:

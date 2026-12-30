@@ -79,7 +79,7 @@ class Gpg(Modifier):
         ]
 
     def _failure_reason(self, stderr):
-        """Name the secret key if gpg failed because it doesn't have it."""
+        """Name the secret key, and what else can be wrong, if gpg failed because it doesn't have it or can't use it."""
         recipients = []
         missing = set()
         for line in stderr.decode("utf-8", errors="replace").splitlines():
