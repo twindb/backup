@@ -5,104 +5,47 @@ TwinDB Backup
 
 .. image:: https://github.com/twindb/backup/actions/workflows/makefile.yml/badge.svg
     :target: https://github.com/twindb/backup/actions/workflows/makefile.yml
+    :alt: Tests
 
-.. image:: https://img.shields.io/codecov/c/github/twindb/backup.svg
-    :target: https://codecov.io/gh/twindb/backup
-
-.. image:: https://readthedocs.org/projects/twindb-backup/badge/
-    :target: https://twindb-backup.readthedocs.io/
+.. image:: https://app.readthedocs.org/projects/twindb-backup/badge/?version=stable
+    :target: https://twindb-backup.readthedocs.io/en/stable/
     :alt: Documentation Status
 
-.. image:: https://img.shields.io/gitter/room/twindb/twindb-backup.svg
-    :target: https://matrix.to/#/#twindb_backup:gitter.im
-    :alt: Join the chat at https://gitter.im/twindb/backup
+TwinDB Backup backs up files and MySQL databases from a Linux server to Amazon S3, Azure Blob Storage, Google Cloud
+Storage or another server with SSH. cron runs it. It compresses each copy, encrypts it if you want, and deletes the old
+ones.
 
-TwinDB Backup is a multipurpose tool for backing up MySQL database and regular files/directories on the file system.
-It can store backup copies on a remote SSH server, Amazon S3, Azure Blob Storage,
-or Google Cloud Storage.
-
-TwinDB Backup accepts a backup copy stream from any of supported sources
-(MySQL Server, Percona Server, Percona XtraDB Cluster, or file system)
-and redirects the stream to a series of configurable modifiers.
-
-The modifiers can compress the stream, encrypt it, and save a copy of
-the stream on the local disk.
-
-Compression options:
-
-- gzip
-- bzip2
-- lbzip2
-- pigz
-
-Encryption options:
-
-- Public/private key encryption
-
-Because TwinDB Backup encrypts the stream itself it ensures transfer encryption
-as well as encryption at rest.
-
-After the stream passed all modifiers it is sent to one of the configured
-backup destination. It can be:
-
-- Amazon S3 bucket
-- Azure Blob Storage account
-- Google Cloud Storage bucket
-- Any server with SSH demon
-
-.. figure:: https://user-images.githubusercontent.com/1763754/56677794-20901b80-6676-11e9-8f71-8de0b0b6f066.png
-    :width: 800px
-    :align: center
-    :height: 600px
-    :alt: TwinDB Backup Architecture
-    :figclass: align-center
-
-    TwinDB Backup Architecture
-
-The tool can easily restore the backup copies.
-Read full documentation on https://twindb-backup.readthedocs.io.
+The `documentation <https://twindb-backup.readthedocs.io/en/stable/>`_ describes the configuration, the commands, and
+how to get your files or your database back.
 
 
 Features
 --------
 
-**TwinDB Backup** key features:
+What it backs up:
 
-- MySQL full and incremental backups
-- Zero seconds Recovery Point Objective (RPO) with MySQL binary log backups
-- Percona Xtradb Cluster backups
-- File and directory backups that continue with a warning when GNU tar exits
-  with status 1 during archive creation
-- Automatic weekly and monthly S3 copies from daily file backups,
-  including catch-up after a missed Sunday or first of the month
-- Backups verification
-- Backups monitoring and alerting:
-    - Recovery Time Objective (RTO)
-    - Backups heartbeat
-    - Backups verification heartbeat
-- PCI-DSS compliant:
-    - Transfers encryption
-    - Encryption at rest
-- GDPR compliant:
-    - Strictly enforced retention policy
+- Files and directories, as ``tar`` archives
+- MySQL, Percona Server and Percona XtraDB Cluster, with full and incremental copies
+- MariaDB, with full copies
+- The binary logs of these servers, as often as cron runs that job
 
-**TwinDB Backup** storage options:
+What it does with the copies:
 
-- Amazon S3 with per-interval storage classes, including Glacier Deep Archive
-- Azure Blob Storage
-- Google Cloud Storage
-- Remote SSH server
-- Optional local copy with the same encryption as the uploaded backup
+- Compresses them with gzip, pigz, bzip2 or lbzip2
+- Encrypts them with GPG before they leave the machine, so they are encrypted in transit and at rest. The machine needs
+  only the public key
+- Keeps a number of hourly, daily, weekly, monthly and yearly copies that you choose, or all of them
+- Keeps a local copy too, with its own limits, if you want one
+- On S3, makes the weekly and monthly copies of files from the daily one, also if the machine was off on Sunday or on
+  the first of the month
+- On S3, stores each interval in the storage class that you choose, for example monthly copies in Glacier Deep Archive
 
+Restoring and monitoring:
 
-Other features:
-
-- Keep all copies or a fixed count for each hourly, daily, weekly, monthly or yearly interval
-- Separate retention policy for remote and local backup copies
-- Email notifications
-- Datadog/StatsD integration
-- A self-contained .deb for Ubuntu 24.04 (noble), with its own Python
-- A cron configuration to run the backups, which the package installs
+- Restores files and MySQL from S3 or from the local copy. A copy of files is a ``tar`` archive, so you can also restore
+  it without the tool. Copies on Azure, Google Cloud Storage and SSH need that in this version
+- Restores a MySQL copy on trial, and says how long that took
+- Sends the time that each backup and restore took to Datadog or StatsD
 
 
 How do I get set up?
@@ -110,7 +53,7 @@ How do I get set up?
 
 Each release has a .deb for Ubuntu 24.04 (noble) on amd64, with its own Python and Python packages.
 For other systems, the upgrade from 3.3.0 and more details see
-`Installation <https://twindb-backup.readthedocs.io/en/latest/installation.html>`_.
+`Installation <https://twindb-backup.readthedocs.io/en/stable/installation.html>`_.
 
 Installing TwinDB Backup
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -128,29 +71,30 @@ as root. Releases up to 3.3.0 don't have it.
 The tool is ``/usr/bin/twindb-backup``. The package creates the configuration file ``/etc/twindb/twindb-backup.cfg``
 and the cron configuration ``/etc/cron.d/twindb-backup``, unless they exist, and never changes them afterwards.
 
-Only MySQL backups need Percona XtraBackup. It isn't bundled: install a version that is compatible with your MySQL
-server separately.
+Only database backups need more: install `Percona XtraBackup`_ for MySQL or `mariadb-backup`_ for MariaDB, in the
+version that belongs to your server.
 
 If 3.3.0 is installed, install the package over it. **Never purge 3.3.0:** its purge script deletes both files.
 
 Configuring TwinDB Backup
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-TwinDB Backup is configured in ``/etc/twindb/twindb-backup.cfg``. See :ref:`usage` for details.
+Edit the configuration file before the first backup. It says what to back up, where to store the copies and how long to
+keep them. The `configuration page <https://twindb-backup.readthedocs.io/en/stable/usage.html>`_ describes each option.
 
-Configuration
--------------
-Configuration is stored in ``/etc/twindb/twindb-backup.cfg``.
-See https://twindb-backup.readthedocs.io/ for more details.
+Then make a backup, and look at the copy:
 
-.. include:: ../AUTHORS.rst
+.. code-block:: console
+
+    twindb-backup backup daily
+    twindb-backup ls
+
+Restore it once before you rely on it.
 
 Credits
 -------
 
-- This package was created with Cookiecutter_ and the `audreyr/cookiecutter-pypackage`_ project template.
-
-- TwinDB Backup uses `Percona Xtrabackup`_ for MySQL backups.
+- This package was created with Cookiecutter_ and the `cookiecutter-pypackage`_ project template.
 - Contributors (in alphabetical order):
 
   * `Andrew Ernst <https://github.com/ernstae>`_
@@ -158,14 +102,13 @@ Credits
   * `Egor Lyutov <https://github.com/el4v>`_
   * `fonthead <https://github.com/fonthead>`_
   * `James Salzman <https://github.com/Jsalz2000>`_
-  * `Maksym Kryva <https://github.com/mkryva>`_
+  * Maksym Kryva
   * `Manjot Singh <https://github.com/ManjotS>`_
   * `Michael Rikmas <https://github.com/catyellow>`_
   * `Ovais Tariq <https://github.com/ovaistariq>`_
   * `Pim Widdershoven <https://github.com/piwi91>`_
 
-TwinDB Backup uses `Percona Xtrabackup`_ for MySQL backups.
-
-.. _Cookiecutter: https://github.com/audreyr/cookiecutter
-.. _`audreyr/cookiecutter-pypackage`: https://github.com/audreyr/cookiecutter-pypackage
-.. _`Percona Xtrabackup`: https://www.percona.com/software/mysql-database/percona-xtrabackup
+.. _Cookiecutter: https://github.com/cookiecutter/cookiecutter
+.. _`cookiecutter-pypackage`: https://github.com/audreyfeldroy/cookiecutter-pypackage
+.. _`Percona XtraBackup`: https://docs.percona.com/percona-xtrabackup/
+.. _`mariadb-backup`: https://mariadb.com/docs/server/server-usage/backup-and-restore/mariadb-backup
