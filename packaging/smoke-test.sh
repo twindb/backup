@@ -54,17 +54,21 @@ echo "==> Checking the interpreter, its packages and every module"
 /opt/twindb-backup/python/bin/python3 -I packaging/smoke_test.py
 
 echo "==> Backing up and restoring files with the default settings"
-# They upload over SSH to root@127.0.0.1. sshd is the server's part of that, not the package's.
+# They upload over SSH to twindb@127.0.0.1. sshd, the user and the directory are the server's part of that, not the
+# package's. docs/usage.rst has the commands for them.
 apt-get -qq install -y openssh-server </dev/null >/dev/null
 install -d -m 755 /run/sshd
+useradd --create-home twindb
+install -d -m 700 -o twindb -g twindb /srv/backups
 install -d -m 700 /root/.ssh
-ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_rsa
-cp /root/.ssh/id_rsa.pub /root/.ssh/authorized_keys
+ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_ed25519
+install -d -m 700 -o twindb -g twindb /home/twindb/.ssh
+install -m 600 -o twindb -g twindb /root/.ssh/id_ed25519.pub /home/twindb/.ssh/authorized_keys
 /usr/sbin/sshd
 run_as_cron twindb-backup backup daily
-copy="$(find /tmp/backup -path '*/daily/files/_etc-*.tar.gz')"
+copy="$(find /srv/backups -path '*/daily/files/_etc-*.tar.gz')"
 [[ -f "${copy}" ]] || fail "no backup of /etc on the destination"
-cmp "${copy}" "/var/backup/local/${copy#/tmp/backup/}"
+cmp "${copy}" "/var/backup/local/${copy#/srv/backups/}"
 # The copies have what only root can read, such as /etc/shadow.
 readable="$(find /var/backup -perm /077 | head)"
 [[ -z "${readable}" ]] || fail "other users can read the local copies: ${readable}"
