@@ -82,8 +82,8 @@ def is_complete(parser):
     return parser.has_section("source") and parser.has_section("destination")
 
 
-@pytest.fixture
-def load(tmp_path, monkeypatch):
+@pytest.fixture(name="load")
+def fixture_load(tmp_path, monkeypatch):
     """Return a function that gives everything that the tool gets from a configuration."""
     # These would connect to something. What they are called with is what the tool has read.
     for name in ("Ssh", "S3", "GCS", "AZ", "DataDogExporter", "StatsdExporter"):
@@ -105,8 +105,17 @@ def load(tmp_path, monkeypatch):
     return load_config
 
 
+def gives_the_same(load, example, loaded):
+    """Check that the tool gets the same from a configuration with one other value."""
+    try:
+        return load(example) == loaded
+    except Exception:  # pylint: disable=broad-exception-caught
+        # The tool did read the value, and refuses it.
+        return False
+
+
 @pytest.mark.parametrize("text", CONFIGS)
-def test_config_loads_and_the_tool_reads_every_option(text, load):
+def test_tool_reads_every_option(text, load):
     """A value that nothing depends on belongs to an option that the tool doesn't have."""
     example = parse(text)
     assert example.sections()
@@ -122,18 +131,14 @@ def test_config_loads_and_the_tool_reads_every_option(text, load):
     for section, option in options:
         value = example[section][option]
         example[section][option] = "something else"
-        try:
-            if load(example) == loaded:
-                unread.append(f"[{section}] {option}")
-        except Exception:  # pylint: disable=broad-exception-caught
-            # The tool did read the value, and refuses it.
-            pass
+        if gives_the_same(load, example, loaded):
+            unread.append(f"[{section}] {option}")
         example[section][option] = value
     assert not unread
 
 
 @pytest.mark.parametrize("text", CONFIGS)
-def test_config_has_no_comment_in_a_value(text):
+def test_no_comment_in_a_value(text):
     """The tool has no comments at the end of a line: they become a part of the value."""
     example = parse(text)
     values = [value for section in example.sections() for value in example[section].values()]
@@ -141,8 +146,8 @@ def test_config_has_no_comment_in_a_value(text):
 
 
 @pytest.mark.parametrize("text", CONFIGS)
-def test_whole_config_loads_without_a_warning(text, load):
-    """cron mails each warning, also of a backup that succeeds."""
+def test_whole_config_no_warning(text, load):
+    """Each warning is a mail from cron, also after a backup that succeeds."""
     example = parse(text)
     if not is_complete(example):
         pytest.skip("an example of one section")
@@ -196,8 +201,8 @@ def test_parse_job(line, job):
     assert parse_job(line) == job
 
 
-@pytest.fixture
-def run(monkeypatch):
+@pytest.fixture(name="run")
+def fixture_run(monkeypatch):
     """Return a function that parses a command line as the tool does, and runs nothing."""
 
     def stub(command):
@@ -221,7 +226,7 @@ def check_command(command, run):
 
 @pytest.mark.parametrize("text", CRONTABS)
 def test_cron_accepts_every_line(text, run):
-    """cron ignores the whole file if it doesn't understand one line."""
+    """One line that cron doesn't understand makes it ignore the whole file."""
     lines = [line for line in text.splitlines() if line and not line.startswith("#")]
     jobs = [line for line in lines if not re.match(r"\w+ ?=", line)]
     assert jobs
@@ -258,7 +263,7 @@ def documented_commands(command=main, name=""):
     }
 
 
-def test_reference_has_every_command_and_option():
+def test_reference_is_complete():
     """docs/commands.rst describes what the tool has, and nothing else."""
     general, *rest = re.split(r"^``([a-z ]+)``\n~+\n", COMMANDS.read_text(encoding="utf-8"), flags=re.MULTILINE)
     sections = {"": general, **dict(zip(rest[::2], rest[1::2]))}
@@ -270,13 +275,13 @@ def test_reference_has_every_command_and_option():
         assert documented - {"--help"} == options, name
 
 
-def test_example_config_lists_the_destinations():
+def test_destinations_in_comment():
     """The comment on backup_destination has each destination that the tool knows."""
     comment = re.search(r"^# (.*)\nbackup_destination=", SUPPORT_CONFIG.read_text(encoding="utf-8"), re.MULTILINE)[1]
     assert {"ssh", "s3", "az", "gcs"} <= set(re.findall(r"\w+", comment))
 
 
-def test_deep_archive_example_sets_every_limit():
+def test_deep_archive_limits():
     """Each limit that is left out is a warning in every run."""
     text = USAGE.read_text(encoding="utf-8").partition("\nKeep every monthly backup in Glacier Deep Archive\n")[2]
     example = parse(textwrap.dedent(CODE_BLOCK.search(text)[3]))
