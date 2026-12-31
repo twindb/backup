@@ -101,7 +101,10 @@ It takes one argument, the copy, as ``ls`` prints it. Without it, the command li
 
 ``--cache DIRECTORY``
     Keep the full copy in this directory, and take it from there the next time. It is useful if you restore several
-    incremental copies of the same full one. The directory has to exist.
+    incremental copies of the same full one. The directory has to exist. The tool finds a copy in it only by the name of
+    the file, which doesn't say the machine, and also finds one whose restore failed. So make a new directory for each
+    machine and each full copy, use it only for the incremental ones, and delete it when a restore fails. A restore that
+    takes the full copy from the cache has one ``completed OK!`` less.
 
 ``verify mysql``
 ~~~~~~~~~~~~~~~~
@@ -121,8 +124,8 @@ doesn't know the copy that you named, it verifies another one.
     directory in the end, with everything that is in it.**
 
 ``--hostname NAME``
-    The machine that the copy is from. In this version ``verify`` works only for the machine that it runs on, which is
-    the default.
+    The machine that the copy is from. The default is the one that the command runs on. Don't use another one in this
+    version: the command may verify a copy of the wrong machine and say that it is good.
 
 ``status``
 ~~~~~~~~~~
@@ -190,8 +193,8 @@ It takes two arguments, the source and the destination, each as ``host:port``. T
 the source is ``localhost:3306``.
 
 The tool logs in to both machines with ``ssh_user`` and ``ssh_key`` from ``[ssh]``, and to MySQL with
-``mysql_defaults_file`` from ``[mysql]``. Both machines need XtraBackup and ``sudo``, and the destination also ``ncat``
-and ``netstat``. MySQL has to be stopped on the destination, with an empty data directory. The command overwrites the
+``mysql_defaults_file`` from ``[mysql]``. Both machines need XtraBackup, ``sudo`` and ``ncat``, and the destination also
+``netstat``. MySQL has to be stopped on the destination, with an empty data directory. The command overwrites the
 configuration of MySQL there with that of the source, and starts it.
 
 The replication user has to exist on the source. The command uses ``CHANGE MASTER TO``, which MySQL 8.4 doesn't have any

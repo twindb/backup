@@ -45,8 +45,9 @@ something in it. Choose a file system with enough space for the whole copy: the 
     echo $?
 
 **3. Check the exit code**, which ``echo $?`` prints. ``0`` means that the whole copy is there. With another code, the
-last line of the restore has the reason, and the directory may have only some of the files. Don't use them. Delete the
-directory before you try again.
+last line of the restore has the reason, and the directory may have only some of the files, so don't use them. Try again
+with another directory that is new. Delete the first one only if this restore made it: if the tool refused it because it
+isn't empty, what is in it was there before.
 
 **4. Move the files to their place.** Each file has its whole path under the directory: ``/srv/example/data`` is in
 ``/srv/restored/srv/example/data``. Files have the owner, the mode and the time that they had in the backup. Look at
@@ -72,14 +73,27 @@ The name of an encrypted copy ends with ``.gpg``. To restore it you need:
   encrypted to;
 * the secret key.
 
-The secret key shouldn't be on the machine, so bring it there for the restore only, in a directory of its own. Here it
-is in the file ``secret.asc``:
+The secret key shouldn't be on the machine, so bring it there for the restore only. Make a directory for it that only
+root can read. On Ubuntu ``/run`` is in memory, and it isn't in the backup unless ``backup_dirs`` has it:
 
 .. code-block:: console
 
-    export GNUPGHOME=/root/restore-gnupg
-    mkdir -m 700 /root/restore-gnupg
-    gpg --import secret.asc
+    mkdir -m 700 /run/restore-gnupg
+
+If ``mkdir`` says that the directory exists, leave that one alone, and take another name here and below. Then copy the
+secret key into the directory. Here it is in the file ``secret.asc`` on the machine where you keep it, and you run this
+there:
+
+.. code-block:: console
+
+    scp secret.asc root@db1.example.com:/run/restore-gnupg/
+
+Back on the machine with the tool, import it. ``GNUPGHOME`` makes ``gpg`` keep it in the same directory:
+
+.. code-block:: console
+
+    export GNUPGHOME=/run/restore-gnupg
+    gpg --import /run/restore-gnupg/secret.asc
 
 If the key has a passphrase, this lets ``gpg`` ask for it in your terminal:
 
@@ -97,13 +111,14 @@ Then restore the copy in the same terminal, as above:
     echo $?
 
 If a key isn't there, the last line of the restore says which one: it has the ID of the key that the copy is encrypted
-to. Afterwards, take the secret key away from the machine:
+to. **Afterwards, also if the restore failed, delete the directory.** Both ``secret.asc`` and the imported key are in
+it:
 
 .. code-block:: console
 
     gpgconf --kill gpg-agent
-    rm -r /root/restore-gnupg
     unset GNUPGHOME
+    rm -r /run/restore-gnupg
 
 With the ``[gpg]`` section, the tool decrypts every copy. So for a copy from before you turned the encryption on, whose
 name doesn't end with ``.gpg``, use a configuration without that section: make a copy of the file without it, and name
@@ -172,15 +187,11 @@ their own, ``/etc/twindb/restore.cfg``, which only root can read:
     BUCKET = example-backups
 
     [gpg]
-    keyring = /root/.gnupg/pubring.kbx
+    keyring = /run/restore-gnupg/pubring.kbx
     recipient = backup@example.com
 
-For an encrypted copy, import the keys. The file with the secret key also has the public one, so this is enough here,
-where ``keyring`` is in the same directory:
-
-.. code-block:: console
-
-    gpg --import secret.asc
+For an encrypted copy, bring the secret key as :ref:`restore-encrypted` describes, to ``/run/restore-gnupg``. The file
+with the secret key also has the public one, so the import makes the ``keyring`` above.
 
 The tool lists the copies of every machine that stores them in the bucket. Find the one that you need, and go on from
 step 2 above:
@@ -192,6 +203,8 @@ step 2 above:
         s3://example-backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz.gpg \
         --dst /srv/restored
     echo $?
+
+In the end, delete the directory with the secret key, and ``/etc/twindb/restore.cfg``, which has the access key.
 
 .. _restore-by-hand:
 
@@ -208,13 +221,27 @@ with these programs alone. **In this version you have to do that for**:
 If the machine still has the copy in ``keep_local_path``, take it from there: the tool restores that one, unless
 ``bzip2`` or ``lbzip2`` compressed it.
 
-Download the copy first. With SSH, for example:
+Download the copy first. From an SSH server, for example:
 
 .. code-block:: console
 
     scp root@backup.example.com:/srv/backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz /srv/
 
-Extract it in an empty directory. Take the line for the name of your copy:
+On Azure, a copy is one blob. **On Google Cloud Storage, a copy is one or more objects.** Their names are the one that
+``ls`` prints, and then ``/part-0000000000000000``, ``/part-0000000000000001`` and so on. Download all of them in an
+empty directory, and join them in this order:
+
+.. code-block:: console
+
+    mkdir /srv/parts
+    gcloud storage cp \
+        "gs://example-backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz/part-*" \
+        /srv/parts/
+    cat /srv/parts/part-* > /srv/_srv_example-2026-12-31_00_00_02.tar.gz
+
+For an encrypted copy, bring the secret key first, and delete it afterwards, as :ref:`restore-encrypted` describes.
+
+Extract the copy in an empty directory. Take the line for its name:
 
 .. code-block:: console
 
@@ -260,16 +287,23 @@ prepares the data. Keep the output in a file:
         s3://example-backups/db1/hourly/mysql/mysql-2026-12-31_10_00_02.xbstream.gz \
         --dst /srv/mysql-restored > /root/restore.log 2>&1
     echo $?
-    grep "exited with code" /root/restore.log
+    grep -c "completed OK!" /root/restore.log
+    grep ERROR /root/restore.log
 
-**3. Check the exit code and the output.** The restore is good if ``echo $?`` prints ``0`` **and** ``grep`` prints
-nothing. The exit code alone isn't enough: in this version the tool also exits with 0, and says ``Successfully
-restored``, when a program that it ran has failed. The data directory isn't complete then.
+**3. Check the result before you touch the data of a server.** The restore is good only if all of this is true:
 
-It fails like that in two cases. :ref:`restore-mysql-by-hand` helps with both:
+* ``echo $?`` prints ``0``;
+* ``grep -c`` prints ``1`` for a full copy, or ``3`` for an incremental one. XtraBackup says ``completed OK!`` each time
+  that it has prepared the data, and an incremental copy takes three times;
+* ``grep ERROR`` prints nothing.
+
+The exit code alone isn't enough: in this version the tool also exits with 0, and says ``Successfully restored``, when a
+program that it ran has failed. The data directory isn't complete then. It always fails like that if:
 
 * the incremental copy isn't based on the newest full copy, for example one of yesterday's hourly copies;
 * the copy is an incremental one of MariaDB.
+
+:ref:`restore-mysql-by-hand` helps with both. For other errors, ``/root/restore.log`` has the reason.
 
 **4. Put the data directory in place.** Stop the server, keep its old data directory, and copy the new one in. The
 restore also wrote the server's ``my.cnf`` files, in ``_config``. They don't belong in the data directory:
@@ -327,8 +361,8 @@ MySQL by hand
 -------------
 
 The tool can't restore the two kinds of copies in step 3, nor any copy on Azure, Google Cloud Storage or an SSH server.
-The programs of XtraBackup can. Download the copy, and unpack it in an empty directory. Take the line for the name of
-your copy:
+The programs of XtraBackup can. Download the copy, as :ref:`restore-by-hand` describes, and unpack it in an empty
+directory. Take the line for the name of your copy:
 
 .. code-block:: console
 
@@ -371,13 +405,15 @@ above with it. It has no ``_config``.
 Verify a MySQL backup
 ~~~~~~~~~~~~~~~~~~~~~
 
-``verify mysql`` restores a copy in a temporary directory, deletes it, and prints how long that took:
+``verify mysql`` restores a copy in a temporary directory, deletes it, and prints which copy it was and how long that
+took. Run it on the machine that the copy is from:
 
 .. code-block:: console
 
     twindb-backup verify mysql latest > /root/verify.log 2>&1
     tail -n 5 /root/verify.log
-    grep "exited with code" /root/verify.log
+    grep -c "completed OK!" /root/verify.log
+    grep ERROR /root/verify.log
 
 .. code-block:: text
 
@@ -387,11 +423,20 @@ Verify a MySQL backup
         "success": true
     }
 
-The copy is good if ``success`` is ``true`` **and** ``grep`` prints nothing. The exit code says nothing: it is 0 also
-when ``success`` is ``false``. And in this version ``success`` is ``true`` also when a program that the tool ran has
-failed.
+The copy is good only if all of this is true:
 
-It works only on the machine that the copy is from. Elsewhere, ``success`` is ``false``: do a restore there instead.
+* ``backup_copy`` is the copy that you mean, of the machine that you mean, also with ``latest``;
+* ``success`` is ``true``;
+* ``grep -c`` prints ``1`` for a full copy or ``3`` for an incremental one, and ``grep ERROR`` prints nothing, as
+  :ref:`for a restore <restore-mysql>`.
+
+The exit code says nothing: it is 0 also when ``success`` is ``false``. And in this version ``success`` is ``true`` also
+when a program that the tool ran has failed.
+
+**Don't use it for the copies of another machine.** It looks for them in the status of the machine where it runs, also
+with ``--hostname``. So it says ``false`` there, or it verifies a copy of the wrong machine and says ``true``. Do a
+restore instead.
+
 There is no such command for files. Restore a copy of them to check it.
 
 See what is there
