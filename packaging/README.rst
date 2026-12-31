@@ -42,14 +42,16 @@ The S3 test
 -----------
 
 ``make package-s3-test`` installs the package from ``dist/`` and runs it as cron does, with the configuration and the
-cron job of "Keep every monthly backup in Glacier Deep Archive" in ``docs/usage.rst``. It makes a GPG key and two
+cron job of "Keep every monthly backup in Glacier Deep Archive" in ``docs/usage.rst``. A backup that succeeds has to print
+no warning. The test makes a GPG key and two
 sources: one over 256 MiB, which the tool uploads and copies in parts, and one with a git repository, links and
 different modes. Then it checks:
 
 * the copies that daily backups make: their intervals, storage classes and encryption;
 * which copies the retention deletes;
 * restores: the restored tree, an archived copy, a missing secret key and damaged backups;
-* the S3 permissions that the tool's requests need. A request that the test doesn't know fails it.
+* the S3 permissions that the tool's requests need: exactly the ones in the policy in ``docs/usage.rst``. A request that
+  the test doesn't know fails it.
 
 S3 is `moto <https://docs.getmoto.org/>`_'s server in the same container, with the version from ``uv.lock``. The tool
 finds it through ``AWS_ENDPOINT_URL``. There is no AWS account and no key, and before the test starts, the container

@@ -1,43 +1,46 @@
 .. _usage:
 
-=====
-Usage
-=====
+=============
+Configuration
+=============
 
-Once the ``twindb-backup`` package is installed you need to edit configuration file ``/etc/twindb/twindb-backup.cfg``.
-The configuration defines what has to be backed up, where to and all other options.
+**TwinDB Backup** reads its configuration from ``/etc/twindb/twindb-backup.cfg``. The file says what to back up, where
+to store the copies and how long to keep them. The package installs an example. Edit it before the first backup.
 
-Let's review each configuration section.
+This page describes each section of the file. An option that you leave out has its default.
+:ref:`restore` shows how to get your files back, and :ref:`commands` lists the tool's commands.
+
+The rules of the file:
+
+* A comment is a line of its own that starts with ``#`` or ``;``. Don't put one after a value: it becomes a part of the
+  value.
+* Write ``%%`` for a ``%`` in a value, for example in a password or in an Azure connection string.
+* Don't quote values. The only quotes that you need are around a directory with a space in ``backup_dirs``.
+* Check the spelling of the options. ``[s3]``, ``[az]`` and ``[ssh]`` refuse one that the tool doesn't know. Other
+  sections ignore it without a warning.
 
 Backup Source
 ~~~~~~~~~~~~~
 
-``[source]`` section defines what to backup.
+The ``[source]`` section says what to back up: directories, MySQL or both.
 
-**TwinDB Backup** supports backing up MySQL database and local directories .
+``backup_dirs`` is a list of directories, separated by spaces. Quote a directory that has a space in its name.
 
-
-In ``backup_dirs`` you specify which directories to backup. Each directory is separated by a white space.
-If the directory contains spaces it must be quoted..
-
-
-``backup_mysql`` tells whether the tool should backup MySQL or not.
+``backup_mysql`` turns the MySQL backup on. It also needs the section `MySQL`_. The default is ``no``.
 
 .. code-block:: ini
 
     [source]
-
     backup_dirs = /etc /root /home "/path/to/important files"
-    backup_mysql = yes
+    backup_mysql = no
 
-When you back up files, ``tar_options`` might be useful. It's a string that is passed to the ``tar`` command.
-Personally, I added it to skip files ``.gitignore`` would ignore.
+``tar_options`` adds options to the ``tar`` command that archives the directories. For example, this skips the files
+that the ``.gitignore`` files in your directories list:
 
 .. code-block:: ini
 
     [source]
-
-    backup_dirs = /etc /root /home "/path/to/important files"
+    backup_dirs = /etc /root /home
     tar_options = --exclude-vcs-ignores
 
 If GNU tar exits with status 1 while creating an archive, TwinDB Backup keeps
@@ -46,56 +49,95 @@ and continues with the next directory. Check the warning before relying on
 the copy. A file that changed or vanished during the backup may be incomplete
 or missing from the archive. A tar exit status of 2 or higher stops the run.
 
-
 Backup Destination
 ~~~~~~~~~~~~~~~~~~
 
-The ``[destination]`` section specifies where to store backup copies.
+``backup_destination`` in the ``[destination]`` section says where to store the copies. Each destination has a section
+with its settings:
 
-``backup_destination`` can be either ``ssh`` (if you want to store backups on a remote SSH server),
-``s3`` (if you want to store backups in Amazon S3), ``az`` (if the backup should be stored in Azure Blob Storage), or ``gcs`` (if the backup should be stored in Google Cloud).
+=======  ====================  =======================
+Value    Destination           Settings
+=======  ====================  =======================
+``s3``   Amazon S3             `Amazon S3`_
+``az``   Azure Blob Storage    `Azure Blob Storage`_
+``gcs``  Google Cloud Storage  `Google Cloud Storage`_
+``ssh``  A server with SSH     `SSH`_
+=======  ====================  =======================
 
-In the optional ``keep_local_path`` you can specify a local path where the tool will store a local copy of the backup.
-It's useful if you want to stream a MySQL backup to S3 and would like to keep a local copy as well.
+.. warning::
+
+    This version restores from S3 and from the local copies in ``keep_local_path``. It can't restore from Azure, Google
+    Cloud Storage or SSH. Backups to them work, and :ref:`restore-by-hand` shows how to restore them without the tool.
+
+``keep_local_path`` is optional. If it is set, the tool also keeps a copy on this machine, in that directory. A restore
+takes it from there and doesn't download it. `Local Retention Policy`_ says how many it keeps.
 Only root can read the local copies, because a backup has files such as ``/etc/shadow``: the tool creates them with mode
 0600, and the directories that it makes for them with mode 0700. It doesn't change the mode of what is there already.
 
 .. code-block:: ini
 
     [destination]
-
-    backup_destination = ssh
+    backup_destination = s3
     keep_local_path = /var/backup/local
 
 Compression
 -----------
 
-In the ``[compression]`` section you can specify compression method such as gzip, pigz, bzip2 and lbzip2.
-You can use parallel compression by using pigz or lbzip2, and specify number of threads to use in parallel.
-Number of threads defaults to number of cores minus one, if not specified.
-Level specifies the compression level from 1 to 9. By default the tool uses gzip for compression.
+The tool compresses each copy. ``program`` in the ``[compression]`` section is ``gzip``, ``pigz``, ``bzip2`` or
+``lbzip2``. The default is ``gzip``. The package installs only ``gzip``, so install another one yourself.
+
+``pigz`` and ``lbzip2`` use several processors. ``threads`` is the number of threads, by default one less than the
+machine has processors. ``level`` is the compression level, from 1, the fastest, to 9, the smallest.
 
 .. code-block:: ini
 
     [compression]
-
     program = pigz
     threads = 4
     level = 9
 
+With ``bzip2`` and ``lbzip2``, this version makes copies of files that ``twindb-backup restore file`` can't read. You
+have to restore them as :ref:`restore-by-hand` describes. MySQL copies aren't affected.
+
 Amazon S3
 ~~~~~~~~~
 
-In the ``[s3]`` section you specify Amazon credentials as well as an S3 bucket where to store backups.
+The ``[s3]`` section has the bucket and the access key of an AWS user.
 
 .. code-block:: ini
 
     [s3]
-
     AWS_ACCESS_KEY_ID = XXXXX
     AWS_SECRET_ACCESS_KEY = YYYYY
     AWS_DEFAULT_REGION = us-east-1
-    BUCKET = twindb-backups
+    BUCKET = example-backups
+
+The access key is required, also on an EC2 instance: the tool doesn't use the role of the instance.
+Give the user this policy, with the name of your bucket:
+
+.. code-block:: json
+
+    {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Action": "s3:ListBucket",
+                "Resource": "arn:aws:s3:::example-backups"
+            },
+            {
+                "Effect": "Allow",
+                "Action": [
+                    "s3:GetObject",
+                    "s3:PutObject",
+                    "s3:DeleteObject"
+                ],
+                "Resource": "arn:aws:s3:::example-backups/*"
+            }
+        ]
+    }
+
+Only the ``share`` command needs more, ``s3:PutObjectAcl``. Read what it does in :ref:`commands` before you allow it.
 
 Set ``<interval>_storage_class`` in ``[s3]`` to choose a storage class for new
 file and MySQL backups. Use the S3 class name, such as ``STANDARD_IA`` or
@@ -134,19 +176,26 @@ bucket and credential placeholders before use.
     run_yearly = no
 
     [retention]
+    hourly_copies = 24
     daily_copies = 7
     weekly_copies = 4
     monthly_copies = all
+    yearly_copies = 3
 
-TwinDB Backup verifies the upload using object metadata. If S3 reports
-that a copy is archived during a restore, the command exits with an error
-and prints the object URI. In the S3 console, select that object and
-request a Glacier restore. Choose a retrieval period long enough for the
-recovery. Wait for retrieval to finish, then retry the same TwinDB Backup
-restore command while the temporary copy is available. For an incremental
-MySQL backup, the full parent may also need retrieval.
+    [retention_local]
+    hourly_copies = 1
+    daily_copies = 1
+    weekly_copies = 0
+    monthly_copies = 0
+    yearly_copies = 0
 
-TwinDB Backup does not start retrieval or change bucket lifecycle rules.
+The example sets every limit, also those of the intervals that don't run and of local copies, which it doesn't keep.
+Each limit that you leave out is a warning in every run, and cron mails the warnings.
+
+S3 can't read an archived copy until you request it. :ref:`restore-glacier` describes how.
+
+TwinDB Backup verifies the upload using object metadata.
+It does not start retrieval or change bucket lifecycle rules.
 Check those rules separately if you want to keep objects indefinitely.
 
 Weekly and monthly S3 file copies
@@ -211,144 +260,183 @@ Omitted switches default to enabled, even in a partial ``[intervals]`` section.
 * Keep any required hourly and yearly jobs. Neither is filled from daily files.
 
 Azure Blob Storage
-~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~
 
-In the ``[az]`` section you specify Azure credentials as well as Azure Blob Storage container where to store backups.
+The ``[az]`` section has the connection string of a storage account and the name of a container. The tool creates the
+container if it isn't there.
 
 .. code-block:: ini
 
     [az]
+    connection_string = DefaultEndpointsProtocol=https;AccountName=ACCOUNT_NAME;AccountKey=ACCOUNT_KEY;EndpointSuffix=core.windows.net
+    container_name = example-backups
+    remote_path = /backups/mysql
 
-    connection_string = "DefaultEndpointsProtocol=https;AccountName=ACCOUNT_NAME;AccountKey=ACCOUNT_KEY;EndpointSuffix=core.windows.net"
-    container_name = twindb-backups
-    remote_path = /backups/mysql # optional
+``remote_path`` is a directory in the container. It is optional. The default is ``/``.
 
+A connection string with a shared access signature (SAS) has ``%`` characters. Double each of them: ``sig=a%2Fb``
+becomes ``sig=a%%2Fb``.
 
 Google Cloud Storage
 ~~~~~~~~~~~~~~~~~~~~
 
-In the ``[gcs]`` section you specify Google credentials as well as cloud storage bucket where to store backups.
+The ``[gcs]`` section has the name of a bucket and the path to the JSON key file of a service account that can read and
+write it.
 
 .. code-block:: ini
 
     [gcs]
+    GC_CREDENTIALS_FILE = /etc/twindb/gcs-key.json
+    BUCKET = example-backups
 
-    GC_CREDENTIALS_FILE = XXXXX
-    BUCKET = twindb-backups
+The tool also knows ``GC_ENCRYPTION_KEY``, but this version does nothing with it. To encrypt the copies with a key of
+your own, use `Encryption`_.
 
-SSH Settings
-~~~~~~~~~~~~
+SSH
+~~~
 
-If your backup destination is an SSH server, you specify the ssh parameters in ``[ssh]`` section.
-It is assumed you configured `SSH keys authentication`_. It will not work if you need to enter a password to login to ``backup_host``.
-Use an Ed25519, ECDSA or RSA key. DSA keys don't work. The server must support SHA-2 signatures
-and key exchange, as OpenSSH 7.2 and newer do.
+The ``[ssh]`` section has the server and the directory there that stores the copies. The tool logs in with a key, never
+with a password. Make one with ssh-keygen_, without a passphrase, and add the public key to ``~/.ssh/authorized_keys``
+of ``ssh_user`` on the server. Use an Ed25519, ECDSA or RSA key. DSA keys don't work. The server must support SHA-2
+signatures and key exchange, as OpenSSH 7.2 and newer do.
 
 .. code-block:: ini
 
     [ssh]
-
-    backup_host = 127.0.0.1
-    backup_dir = /path/to/directory_with_backups
+    backup_host = backup.example.com
+    backup_dir = /srv/backups
     ssh_user = root
-    ssh_key = /root/.ssh/id_rsa
+    ssh_key = /root/.ssh/id_ed25519
     port = 22
 
+.. warning::
+
+    The tool accepts any host key. It doesn't notice that another machine answers in place of your server, and sends it
+    the backup. Use SSH only in a network that you trust, or encrypt the copies as `Encryption`_ describes.
+
+Other users of the server may be able to read the copies. Close the directory to them there:
+
+.. code-block:: console
+
+    chmod 700 /srv/backups
 
 MySQL
 ~~~~~
 
-XtraBackup needs to connect to MySQL. In the ``[mysql]`` section you specify a defaults file with user and password.
+The tool backs up MySQL, Percona Server, Percona XtraDB Cluster and MariaDB, on the machine where the server runs. It
+needs a program to do so, which the package doesn't bring. Install the version that belongs to your server:
 
-It also tells the tool how often it should take full copies. By default it will take the full copy daily.
-if so, the hourly copies will be incremental. If ``full_backup`` is set to ``weekly`` then the tool will take full
-backups every week, and daily and hourly copies will be incremental.
+* `Percona XtraBackup`_ for MySQL, Percona Server and Percona XtraDB Cluster. The tool runs its ``xtrabackup`` and
+  ``xbstream``.
+* `mariadb-backup`_ for MariaDB. The tool runs its ``mariabackup`` and ``mbstream``.
 
-
-The ``expire_log_days`` options specifies the retention period for MySQL binlogs. By default it's seven days.
+Set ``backup_mysql = yes`` in ``[source]``, and add the ``[mysql]`` section:
 
 .. code-block:: ini
 
     [mysql]
-
     mysql_defaults_file = /etc/twindb/my.cnf
     full_backup = daily
     expire_log_days = 7
 
-Backing up MySQL Binlog
------------------------
+``mysql_defaults_file`` is a file with the user and the password that the tool logs in with. Percona lists the
+`privileges`_ that the user needs. Only root should be able to read the file:
 
-Every time **TwinDB Backup** runs it also copies MySQL binary log. However you
-probably want to copy binlogs more often than the incremental backup runs.
-It's not feasible to run incremental backup let's say every five minutes.
+.. code-block:: text
 
-To keep `Recovery Point Objective`_ minimal it is recommended take incremental copies every hour
-and additionally copy binlogs every five minutes. The cron configuration should look like this.
-Its ``PATH`` line lets cron find the tool where :ref:`installation` puts it.
+    [client]
+    user = backup
+    password = XXXXX
 
-.. code-block:: console
+``full_backup`` is the shortest interval that makes full copies. With ``daily``, the default, hourly copies are
+incremental: they have what changed since the last full copy. With ``weekly``, daily copies are incremental too.
+
+**With MariaDB, set** ``full_backup = hourly``. Then every copy is full. This version makes incremental copies of
+MariaDB too, but can't restore them: see :ref:`restore-mysql-by-hand`.
+
+**If you back up only files, leave the** ``[mysql]`` **section out.** With the section, every run copies the binary
+logs, also with ``backup_mysql = no``. If there is no server, each run uploads the files, and then fails because it
+can't connect to MySQL.
+
+If the program isn't in the ``PATH``, set its path. ``xtrabackup_binary`` is for backups and restores, for MariaDB too.
+``xbstream_binary`` is only for the ``clone`` command. A restore looks for ``xbstream`` or ``mbstream`` in the ``PATH``.
+
+.. code-block:: ini
+
+    [mysql]
+    mysql_defaults_file = /etc/twindb/my.cnf
+    xtrabackup_binary = /opt/xtrabackup/bin/xtrabackup
+    xbstream_binary = /opt/xtrabackup/bin/xbstream
+
+Binary logs
+-----------
+
+The binary logs have every change since a copy was made. With them you can go forward from the copy to a moment of your
+choice: see :ref:`restore-binlogs`. So what you can lose is what happened after the last time that the tool copied them.
+
+Every backup run copies the new binary logs. ``--binlogs-only`` copies nothing else, so it can run more often than an
+incremental backup. This ``/etc/cron.d/twindb-backup`` copies them every five minutes:
+
+.. code-block:: text
 
     PATH=/usr/local/bin:/usr/bin:/bin
-    */5      root twindb-backup backup --binlogs-only hourly
+    */5 * * * * root twindb-backup backup --binlogs-only hourly
     @hourly  root twindb-backup backup hourly
     @daily   root twindb-backup backup daily
     @weekly  root twindb-backup backup weekly
     @monthly root twindb-backup backup monthly
     @yearly  root twindb-backup backup yearly
 
+Its ``PATH`` line lets cron find the tool where :ref:`installation` puts it. Only one job runs at a time. Another one
+waits until it is done. ``run_hourly = no`` in ``[intervals]`` also stops the job with ``--binlogs-only hourly``.
+
+cron ignores the whole file if it doesn't understand one line of it, and then no backup runs. After you edit the file,
+check the system log for an error of cron.
+
+``expire_log_days`` is the number of days to keep the copies of the binary logs. The default is 7. In this version it
+works only with ``gzip`` or ``pigz`` and without encryption. Otherwise the old copies stay, and you have to delete them.
 
 Encryption
 ~~~~~~~~~~
-The tool uses GPG_ for encrypting/decrypting backup copies.
-To enable encryption add ``[gpg]`` section to the configuration file.
-It's your responsibility to generate and manage the encryption key.
+
+The tool encrypts the copies with GPG_ if the configuration has a ``[gpg]`` section. It encrypts a copy before it stores
+it anywhere, so the copy is encrypted on its way, on the destination and in ``keep_local_path``. Its name ends with
+``.gpg``.
+
+It takes a pair of keys. The public key encrypts, and is all that a machine needs to make backups. The secret key
+decrypts. **Without the secret key, nobody can restore the backups.** Keep it in a safe place that isn't on the machine.
+
+Make the keys on a machine that you trust:
+
+.. code-block:: console
+
+    gpg --quick-generate-key backup@example.com default default never
+    gpg --armor --export backup@example.com > public.asc
+    gpg --armor --export-secret-keys backup@example.com > secret.asc
+
+On the machine to back up, install ``gpg``, and import the public key as root:
+
+.. code-block:: console
+
+    gpg --import public.asc
+
+Then add the section. ``recipient`` is the name of the key, and ``keyring`` is the file where ``gpg`` keeps public keys:
 
 .. code-block:: ini
 
     [gpg]
-
     keyring = /root/.gnupg/pubring.kbx
-    recipient = backupuser@youdomain.com
+    recipient = backup@example.com
 
-With both ``[gpg]`` and ``keep_local_path`` set, TwinDB Backup compresses and
-encrypts each backup once. The retained file has the same relative name,
-``.gpg`` suffix and encrypted contents as the uploaded copy.
+Copies from before stay unencrypted, and `Retention Policy`_ deletes them in time.
 
-File restores look for the exact backup name under ``keep_local_path`` first.
-If the copy is missing, TwinDB Backup reads from the configured destination.
-With ``[gpg]`` enabled, it decrypts either source before extraction. A decryption
-failure stops the restore without a plaintext retry.
-
-A file restore that fails exits with a non-zero code. It says which directory is
-incomplete, and its last line has the reason. The directory may still hold the
-files that were extracted before the failure, so don't rely on it: empty it before
-you try again.
-
-For a local MySQL incremental restore, TwinDB Backup uses the cached full
-backup when available. Otherwise it looks for the full backup by its exact
-local name and fetches it from the destination if missing.
-
-Older local copies written before encryption remain unencrypted and subject
-to normal retention. They do not match requests for the corresponding
-``.gpg`` files. To restore an older unencrypted file backup, select its actual
-name and use a restore configuration without ``[gpg]``.
-
-To restore a backup, the user running the restore must have access to the
-matching private key through their GnuPG home directory (``~/.gnupg`` by
-default, or the directory specified by ``GNUPGHOME``). ``gpg`` uses that key
-only if the matching public key is in ``keyring``. So after you change to a new
-key, keep the old public key there for as long as you have backups encrypted to it.
-``gpg`` also needs ``gpg-agent``, which is a package of its own on Ubuntu.
-
-If one of them isn't there, the last line of the restore says so and names the key:
-the key ID in the backup and, if the public key is in ``keyring``, the fingerprint
-and the user ID.
+:ref:`restore-encrypted` shows how to restore. After you change to a new key, keep the old public key in ``keyring``,
+and the old secret key, for as long as you have backups encrypted to it.
 
 You can omit ``secret_keyring`` or leave it empty. `GnuPG 2.1 and later
 <https://gnupg.org/faq/whats-new-in-2.1.html>`_ ignore ``--secret-keyring``.
 For older versions that use a separate secret keyring, set ``secret_keyring``
 in ``[gpg]`` to its path.
-
 
 Retention Policy
 ~~~~~~~~~~~~~~~~
@@ -358,49 +446,47 @@ copies. Each interval in each section has its own limit. A positive count
 keeps the newest copies up to that count. **Zero deletes every copy** of
 that interval. Set the count to ``all`` (case insensitive) to skip deletion.
 Invalid values, including negative counts, stop pruning before either
-policy deletes files. Omitted limits in either section use these defaults.
+policy deletes files. A limit that you leave out in either section has its default from this example,
+and every run warns about it.
 
 .. code-block:: ini
 
     [retention]
-
-    hourly_copies  = 24
-    daily_copies   = 7
-    weekly_copies  = 4
+    hourly_copies = 24
+    daily_copies = 7
+    weekly_copies = 4
     monthly_copies = 12
-    yearly_copies  = 3
-
+    yearly_copies = 3
 
 Local Retention Policy
 ~~~~~~~~~~~~~~~~~~~~~~
 
-if ``keep_local_path`` is defined in `Backup Destination`_ the tool will apply ``[retention_local]`` on the local copies.
+If ``keep_local_path`` is set in `Backup Destination`_, the tool applies ``[retention_local]`` to the local copies.
+These limits keep one hourly and one daily copy, and no older ones:
 
 .. code-block:: ini
 
     [retention_local]
-
-    hourly_copies  = 1
-    daily_copies   = 1
-    weekly_copies  = 0
+    hourly_copies = 1
+    daily_copies = 1
+    weekly_copies = 0
     monthly_copies = 0
-    yearly_copies  = 0
+    yearly_copies = 0
 
 Running Intervals
 ~~~~~~~~~~~~~~~~~
 
-By default **twindb-backup** will run `hourly`, `daily`, `weekly`, `monthly` and `yearly`.
-If you would like to skip some runs ``[intervals]`` section is the right place to do so.
+cron starts a job for each interval: hourly, daily, weekly, monthly and yearly. ``no`` in the ``[intervals]`` section
+makes the job of an interval do nothing. The default is ``yes``.
 
 .. code-block:: ini
 
     [intervals]
-
-    run_hourly  = yes
-    run_daily   = yes
-    run_weekly  = yes
+    run_hourly = yes
+    run_daily = yes
+    run_weekly = yes
     run_monthly = yes
-    run_yearly  = yes
+    run_yearly = yes
 
 See `Weekly and monthly S3 file copies`_ before scheduling explicit jobs
 alongside daily S3 file backups.
@@ -408,22 +494,18 @@ alongside daily S3 file backups.
 Monitoring
 ~~~~~~~~~~
 
-**TwinDB Backup** currently supports two ways to monitor backups. For a simple
-case you can use emails notifications. The tool doesn't produce any output if a run
-was successful and will log any errors to standard error output.
+A backup job exits with 0 if it succeeded, and with another code if it failed. There are two ways to hear about it: the
+mail that cron sends, and metrics.
 
-For comprehensive monitoring **TwinDB Backup** exports backup and restore metrics to Datadog_.
+Email from cron
+---------------
 
-Email notification
-------------------
+cron mails what a job prints to the address in ``MAILTO``. Define it in ``/etc/cron.d/twindb-backup``, before the jobs.
+The machine needs a mail server, such as Postfix. Without one, cron drops the output.
 
-The backup jobs run from the cron configuration ``/etc/cron.d/twindb-backup``, installed as :ref:`installation` describes.
-If a backup job fails, cron sends its standard error output to the email address in ``MAILTO``.
-Define it in the same file.
+.. code-block:: text
 
-.. code-block:: console
-
-    MAILTO = alerts@yourdomain.com
+    MAILTO=alerts@example.com
     PATH=/usr/local/bin:/usr/bin:/bin
     @hourly  root twindb-backup backup hourly
     @daily   root twindb-backup backup daily
@@ -431,49 +513,57 @@ Define it in the same file.
     @monthly root twindb-backup backup monthly
     @yearly  root twindb-backup backup yearly
 
+A job that fails prints the reason. But a mail doesn't always mean a failure. A job that succeeds also prints:
 
-Datadog integration
--------------------
+* a warning for each limit that ``[retention]`` or ``[retention_local]`` leaves out. Set all of them to avoid it;
+* a warning if a file changed while ``tar`` read it;
+* a line for each weekly and monthly copy that the daily job makes on S3;
+* ``Can't connect to MySQL server on 127.0.0.1``, twice, when it backs up MySQL or Percona Server without Galera. This
+  version prints that although it did connect. If the server really doesn't answer, the job exits with 1.
 
-To configure **TwinDB Backup** with Datadog you need to get ``api_key`` and
-``app_key`` from Datadog. Check out https://app.datadoghq.com/account/settings#api for these.
+And no mail doesn't mean success: cron may not run at all. Check now and then that ``twindb-backup ls`` has new copies,
+or use metrics.
 
-When configured, **TwinDB Backup** will export two metrics to Datadog:
+Metrics
+-------
 
- * twindb.mysql.backup_time
- * twindb.mysql.restore_time
+The tool can send four metrics. Each is the time in seconds that a backup or a restore took:
 
-.. figure:: https://user-images.githubusercontent.com/1763754/56821474-426ad900-6803-11e9-8229-0aa47d8c51a4.png
-    :width: 400px
-    :align: center
-    :height: 300px
-    :alt: Backup time
-    :figclass: align-center
+* ``twindb.files.backup_time``
+* ``twindb.files.restore_time``
+* ``twindb.mysql.backup_time``
+* ``twindb.mysql.restore_time``
 
-.. figure:: https://user-images.githubusercontent.com/1763754/56821478-44cd3300-6803-11e9-91bf-ba5ab682769e.png
-    :width: 400px
-    :align: center
-    :height: 300px
-    :alt: Restore time
-    :figclass: align-center
+A backup that fails sends nothing. So let your monitoring alert when ``backup_time`` hasn't arrived for longer than the
+time between two backups. Don't rely on ``twindb.mysql.restore_time`` in the same way: this version also sends it after
+some restores that failed, as :ref:`restore-mysql` describes.
 
+The ``[export]`` section says where to send them.
 
-You can use those for building graphs and monitors.
-Check out the `Monitoring MySQL Backups With Datadog and TwinDB Backup Tool`_
-for more details [#]_.
+**Datadog.** The tool sends the metrics to a Datadog agent on the same machine, with DogStatsD_ on UDP port 8125. The
+agent sends them on to Datadog. Without the agent they are lost, and nothing says so. The tool needs values for both
+keys to start, but the agent has its own key.
 
 .. code-block:: ini
 
     [export]
-
     transport = datadog
-    api_key = 0269463bdd00317688ce40371b0774ab
-    app_key = d925774d7ae7ba22538eaf89e659f157f89e659f1
+    api_key = XXXXX
+    app_key = YYYYY
 
+**StatsD.** The tool sends the metrics to a StatsD server over UDP, as timers. StatsD reads timers as milliseconds, but
+the values are seconds. Both options are required.
 
-.. _SSH keys authentication: https://access.redhat.com/documentation/en-US/Red_Hat_Enterprise_Linux/6/html/Deployment_Guide/s2-ssh-configuration-keypairs.html
+.. code-block:: ini
+
+    [export]
+    transport = statsd
+    statsd_host = 127.0.0.1
+    statsd_port = 8125
+
+.. _ssh-keygen: https://man.openbsd.org/ssh-keygen
 .. _GPG: https://www.gnupg.org/
-.. _Datadog: https://www.datadoghq.com/
-.. _Monitoring MySQL Backups With Datadog and TwinDB Backup Tool: https://twindb.com/monitoring-mysql-backups/
-.. _Recovery Point Objective: https://en.wikipedia.org/wiki/Disaster_recovery#Recovery_Point_Objective
-.. [#] The keys are fake.
+.. _Percona XtraBackup: https://docs.percona.com/percona-xtrabackup/
+.. _privileges: https://docs.percona.com/percona-xtrabackup/8.0/privileges.html
+.. _mariadb-backup: https://mariadb.com/docs/server/server-usage/backup-and-restore/mariadb-backup
+.. _DogStatsD: https://docs.datadoghq.com/extend/dogstatsd/
