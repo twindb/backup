@@ -22,8 +22,11 @@ def test_example_config_parses():
     assert config.compression.program == "gzip"
     assert config.gpg is None
     assert config.exporter is None
-    for section in ("ssh", "s3", "gcs", "az", "mysql"):
+    for section in ("ssh", "s3", "gcs", "az"):
         assert getattr(config, section) is not None, section
+    # The tool copies the binary logs if there is a [mysql] section, and fails without a server.
+    assert config.mysql is None
+    assert config.gcs.gc_credentials_file
     for interval in INTERVALS:
         assert getattr(config.run_intervals, interval) is True
         assert isinstance(getattr(config.retention, interval), int)

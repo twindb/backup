@@ -61,16 +61,14 @@ install -d -m 700 /root/.ssh
 ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_rsa
 cp /root/.ssh/id_rsa.pub /root/.ssh/authorized_keys
 /usr/sbin/sshd
-# Without the [mysql] section: the tool copies MySQL's binary logs when it is there (see docs/usage.rst).
-awk '/^\[/ { mysql = ($0 == "[mysql]") } !mysql' "${CONFIG}" >/tmp/files.cfg
-run_as_cron twindb-backup --config /tmp/files.cfg backup daily
+run_as_cron twindb-backup backup daily
 copy="$(find /tmp/backup -path '*/daily/files/_etc-*.tar.gz')"
 [[ -f "${copy}" ]] || fail "no backup of /etc on the destination"
 cmp "${copy}" "/var/backup/local/${copy#/tmp/backup/}"
 # The copies have what only root can read, such as /etc/shadow.
 readable="$(find /var/backup -perm /077 | head)"
 [[ -z "${readable}" ]] || fail "other users can read the local copies: ${readable}"
-run_as_cron twindb-backup --config /tmp/files.cfg restore file "${copy}" --dst /tmp/restored >/dev/null
+run_as_cron twindb-backup restore file "${copy}" --dst /tmp/restored >/dev/null
 diff -r /etc/apt /tmp/restored/etc/apt
 
 echo "==> Checking that running the tool left the package's files alone"
