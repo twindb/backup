@@ -10,6 +10,7 @@
 import configparser
 import hashlib
 import io
+import json
 import os
 import re
 import shlex
@@ -51,11 +52,8 @@ TOOL_KEY = "stand-in-tool"
 TEST_KEY = "stand-in-test"
 
 INTERVALS = ("daily", "weekly", "monthly")
-DEFAULT_RETENTION = r"WARNING: .* Option \w+_copies is not defined in section retention(_local)?$"
 TIMESTAMP = "%Y-%m-%d_%H_%M_%S"
 
-# What the documentation asks for. s3:AbortMultipartUpload, for example, isn't there.
-ALLOWED = {"s3:ListBucket", "s3:GetObject", "s3:PutObject", "s3:DeleteObject"}
 # Query parameters and x-amz- headers that need no permission besides the operation's own.
 LIST_PARAMETERS = {"continuation-token", "delimiter", "encoding-type", "list-type", "marker", "max-keys", "prefix"}
 PLAIN_HEADERS = re.compile(
@@ -180,9 +178,7 @@ class Tool:
         """Run a backup job. cron sends an email if the job writes errors or warnings."""
         job = self.run(command, stderr=subprocess.PIPE)
         check(job.returncode == 0, f"'{command}' exits with {job.returncode}: {job.stderr}")
-        # The documentation's example leaves the other retention options to their defaults, and the tool says so.
-        unexpected = [line for line in job.stderr.splitlines() if not re.search(DEFAULT_RETENTION, line)]
-        check(not unexpected, f"'{command}' succeeds, but prints: {unexpected}")
+        check(not job.stderr, f"'{command}' succeeds, but prints: {job.stderr}")
 
     def restore(self, url, destination, config=CONFIG, home=SECRET_HOME):
         """Restore a copy in a directory and return the finished process."""
@@ -197,6 +193,16 @@ def documented(title, language):
     example = re.search(pattern, text, re.MULTILINE | re.DOTALL)
     check(example, f"docs/usage.rst has no {language} example in '{title}'")
     return textwrap.dedent(example[1])
+
+
+def documented_permissions():
+    """Return the permissions in the policy of docs/usage.rst, by the resource that they are for."""
+    permissions = defaultdict(set)
+    for statement in json.loads(documented("Amazon S3", "json"))["Statement"]:
+        check(statement["Effect"] == "Allow", f"docs/usage.rst has a policy that denies something: {statement}")
+        actions = statement["Action"]
+        permissions[statement["Resource"]].update([actions] if isinstance(actions, str) else actions)
+    return permissions
 
 
 def write_config():
@@ -512,7 +518,11 @@ class Test:
         for request in self.stand_in.requests:
             if request.client == TOOL_KEY:
                 needed.update(request.permissions())
-        check(set(needed) == ALLOWED, f"the tool needs {sorted(needed)}, not {sorted(ALLOWED)}")
+        # S3 has permissions for the bucket and permissions for its objects.
+        bucket = f"arn:aws:s3:::{self.bucket}"
+        expected = {bucket: {"s3:ListBucket"}, f"{bucket}/*": set(needed) - {"s3:ListBucket"}}
+        policy = documented_permissions()
+        check("s3:ListBucket" in needed and policy == expected, f"the tool needs {expected}, not {dict(policy)}")
         print(f"{clients[TOOL_KEY]} requests: {dict(needed)}")
 
 

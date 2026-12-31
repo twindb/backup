@@ -25,16 +25,17 @@ and install it with ``apt``, as root. Releases up to 3.3.0 don't have it.
 
 The tool is ``/usr/bin/twindb-backup``. The package also creates two files, each only if it is absent:
 
-* ``/etc/twindb/twindb-backup.cfg``, the configuration. Edit it before the first backup: see :ref:`usage`.
+* ``/etc/twindb/twindb-backup.cfg``, the configuration. Edit it before cron starts the first backup, at the next full
+  hour: see :ref:`usage`.
 * ``/etc/cron.d/twindb-backup``, the cron configuration that runs the backups.
 
 They are yours from then on. The package never changes or deletes them, on upgrade, removal or purge.
 The examples of the installed version are in ``/opt/twindb-backup/support``.
 
-The package depends on what a file backup with the default settings runs. Install what your configuration needs
-besides that: ``gpg`` for encryption, or ``pigz``, ``bzip2`` or ``lbzip2`` for another compression program.
-Only MySQL backups need Percona XtraBackup. It isn't bundled: install a version that is compatible with your MySQL
-server separately.
+The package depends on what a file backup with the default settings runs. Install what your configuration needs besides
+that: ``gpg`` for encryption, or ``pigz``, ``bzip2`` or ``lbzip2`` for another compression program. Database backups
+need Percona XtraBackup or, for MariaDB, ``mariadb-backup``. They aren't bundled: install the version that belongs to
+your server, as :ref:`usage` describes.
 
 Upgrade from 3.3.0
 ------------------

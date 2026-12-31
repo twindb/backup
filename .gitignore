@@ -61,7 +61,6 @@ docs/_build/
 # PyBuilder
 target/
 .DS_Store
-/vagrant/README.html
 /.pytest_cache/
 /.venv/
 

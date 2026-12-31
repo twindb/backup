@@ -91,7 +91,7 @@ lint: ## check style with pylint
 test: ## Run tests quickly with the default Python and generate code coverage report
 	$(UV_RUN) pytest -xv --cov-report term-missing --cov-report xml --cov=./twindb_backup tests/unit
 
-test-integration: ## Run integration tests. Must be run in vagrant
+test-integration: ## Run integration tests. They need Docker, an image in DOCKER_IMAGE and AWS credentials
 	$(UV_RUN) pytest -xsv tests/integration/
 
 # The .deb is for Ubuntu noble on amd64 only. The platform is explicit, so an arm64 host builds and tests it too.

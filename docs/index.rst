@@ -14,6 +14,8 @@ Contents:
    readme
    installation
    usage
+   restore
+   commands
    modules
    contributing
    authors
