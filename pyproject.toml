@@ -36,7 +36,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/twindb/twindb_backup"
+Homepage = "https://github.com/twindb/backup"
+Documentation = "https://twindb-backup.readthedocs.io/en/stable/"
 
 [project.scripts]
 twindb-backup = "twindb_backup.cli:main"

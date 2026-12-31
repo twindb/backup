@@ -17,9 +17,6 @@ function start_sshd() {
     if ! test -f /etc/ssh/ssh_host_rsa_key; then
         /usr/bin/ssh-keygen -t rsa -f /etc/ssh/ssh_host_rsa_key -P ""
     fi
-    if ! test -f /etc/ssh/ssh_host_dsa_key; then
-        /usr/bin/ssh-keygen -t dsa -f /etc/ssh/ssh_host_dsa_key -P ""
-    fi
 
     mkdir -p /run/sshd
     mkdir -p /root/.ssh/
