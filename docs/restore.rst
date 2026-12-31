@@ -355,11 +355,15 @@ them away. Compare them with the configuration of the server if you restore on a
 
     mv -T /srv/mysql-restored/_config /srv/mysql-config
 
-Then find out if the data directory is a mount point:
+Then find out where the data directory is, and if it is a mount point:
 
 .. code-block:: console
 
+    readlink -f /var/lib/mysql
     mountpoint /var/lib/mysql
+
+If ``readlink`` prints another directory, ``/var/lib/mysql`` is a symbolic link. Take the directory that it prints in
+all commands below, in place of ``/var/lib/mysql``.
 
 **If it isn't one,** stop the server, keep its old data directory, and copy the new one in. The ``&&`` matter: when a
 command fails, the next ones don't run:
@@ -380,9 +384,9 @@ command fails, the next ones don't run:
 
     systemctl stop mysql &&
         mkdir /srv/mysql.old &&
-        find /var/lib/mysql -mindepth 1 -maxdepth 1 ! -name lost+found -exec mv -t /srv/mysql.old {} + &&
+        find /var/lib/mysql/ -mindepth 1 -maxdepth 1 ! -name lost+found -exec mv -t /srv/mysql.old {} + &&
         cp -R /srv/mysql-restored/* /var/lib/mysql/ &&
-        find /var/lib/mysql -mindepth 1 -maxdepth 1 ! -name lost+found -exec chown -R mysql:mysql {} + &&
+        find /var/lib/mysql/ -mindepth 1 -maxdepth 1 ! -name lost+found -exec chown -R mysql:mysql {} + &&
         chown mysql:mysql /var/lib/mysql &&
         systemctl start mysql
 
