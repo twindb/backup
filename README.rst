@@ -12,8 +12,7 @@ TwinDB Backup
     :alt: Documentation Status
 
 TwinDB Backup backs up files and MySQL databases from a Linux server to Amazon S3, Azure Blob Storage, Google Cloud
-Storage or another server with SSH. cron runs it. It compresses each copy, encrypts it if you want, and deletes the old
-ones.
+Storage or another server with SSH. cron runs it. It compresses each copy, and encrypts it if you want.
 
 The `documentation <https://twindb-backup.readthedocs.io/en/stable/>`_ describes the configuration, the commands, and
 how to get your files or your database back.
@@ -34,7 +33,8 @@ What it does with the copies:
 - Compresses them with gzip, pigz, bzip2 or lbzip2
 - Encrypts them with GPG before they leave the machine, so they are encrypted in transit and at rest. The machine needs
   only the public key
-- Keeps a number of hourly, daily, weekly, monthly and yearly copies that you choose, or all of them
+- On S3, keeps as many hourly, daily, weekly, monthly and yearly copies as you choose, and deletes older ones. On the
+  other destinations you have to delete some or all of the old copies in this version
 - Keeps a local copy too, with its own limits, if you want one
 - On S3, makes the weekly and monthly copies of files from the daily one, also if the machine was off on Sunday or on
   the first of the month

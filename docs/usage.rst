@@ -24,14 +24,16 @@ Backup Source
 
 The ``[source]`` section says what to back up: directories, MySQL or both.
 
-``backup_dirs`` is a list of directories, separated by spaces. Quote a directory that has a space in its name.
+``backup_dirs`` is a list of directories, separated by spaces. Put quotes around a directory that has a space in its
+name, as in ``/etc "/srv/my files"``. With the destination `SSH`_ that doesn't work, and the backup fails: back up the
+directory above it instead.
 
 ``backup_mysql`` turns the MySQL backup on. It also needs the section `MySQL`_. The default is ``no``.
 
 .. code-block:: ini
 
     [source]
-    backup_dirs = /etc /root /home "/path/to/important files"
+    backup_dirs = /etc /root /home
     backup_mysql = no
 
 ``tar_options`` adds options to the ``tar`` command that archives the directories. For example, this skips the files
@@ -66,8 +68,10 @@ Value    Destination           Settings
 
 .. warning::
 
-    This version restores from S3 and from the local copies in ``keep_local_path``. It can't restore from Azure, Google
-    Cloud Storage or SSH. Backups to them work, and :ref:`restore-by-hand` shows how to restore them without the tool.
+    This version restores only from S3 and from the local copies in ``keep_local_path``. Backups to Azure, Google Cloud
+    Storage and SSH work, but you have to restore them without the tool: :ref:`restore-by-hand` shows how.
+
+    It also deletes all old copies only on S3. `Retention Policy`_ says what you have to do elsewhere.
 
 ``keep_local_path`` is optional. If it is set, the tool also keeps a copy on this machine, in that directory. A restore
 takes it from there and doesn't download it. `Local Retention Policy`_ says how many it keeps.
@@ -274,6 +278,9 @@ container if it isn't there.
 
 ``remote_path`` is a directory in the container. It is optional. The default is ``/``.
 
+**Also set every limit in** ``[retention]`` **to** ``all``, as `Retention Policy`_ describes: this version can't delete
+copies on Azure.
+
 A connection string with a shared access signature (SAS) has ``%`` characters. Double each of them: ``sig=a%2Fb``
 becomes ``sig=a%%2Fb``.
 
@@ -288,6 +295,9 @@ write it.
     [gcs]
     GC_CREDENTIALS_FILE = /etc/twindb/gcs-key.json
     BUCKET = example-backups
+
+**Also set every limit in** ``[retention]`` **to** ``all``, as `Retention Policy`_ describes: this version can't delete
+copies on Google Cloud Storage.
 
 The tool also knows ``GC_ENCRYPTION_KEY``, but this version does nothing with it. To encrypt the copies with a key of
 your own, use `Encryption`_.
@@ -395,6 +405,8 @@ check the system log for an error of cron.
 
 ``expire_log_days`` is the number of days to keep the copies of the binary logs. The default is 7. In this version it
 works only with ``gzip`` or ``pigz`` and without encryption. Otherwise the old copies stay, and you have to delete them.
+It never deletes the local copies of the binary logs, in the directory ``binlog`` under ``keep_local_path``. Delete old
+ones there yourself.
 
 Encryption
 ~~~~~~~~~~
@@ -428,7 +440,8 @@ Then add the section. ``recipient`` is the name of the key, and ``keyring`` is t
     keyring = /root/.gnupg/pubring.kbx
     recipient = backup@example.com
 
-Copies from before stay unencrypted, and `Retention Policy`_ deletes them in time.
+The copies from before stay as they are, unencrypted. Check that they go away in time: `Retention Policy`_ says which
+copies the tool deletes, and which ones you have to delete.
 
 :ref:`restore-encrypted` shows how to restore. After you change to a new key, keep the old public key in ``keyring``,
 and the old secret key, for as long as you have backups encrypted to it.
@@ -458,6 +471,39 @@ and every run warns about it.
     monthly_copies = 12
     yearly_copies = 3
 
+**Outside S3, this version doesn't delete all old copies.** You have to delete the others, or the destination fills up:
+
+=============================  =================  =================
+Destination                    Copies of files    Copies of MySQL
+=============================  =================  =================
+Amazon S3                      The tool deletes   The tool deletes
+SSH                            You delete         The tool deletes
+Azure, Google Cloud Storage    You delete         You delete
+=============================  =================  =================
+
+**With SSH**, a job on the server can delete them. For example, this deletes daily copies of files that are older than a
+week:
+
+.. code-block:: console
+
+    find /srv/backups/*/daily/files -type f -mtime +7 -delete
+
+**With Azure and Google Cloud Storage, set every limit in** ``[retention]`` **to** ``all``. With a number, the tool
+tries to delete the old copies when there are more. That fails, and with it every run from then on: always on Google
+Cloud Storage, and on Azure if ``remote_path`` is set.
+
+.. code-block:: ini
+
+    [retention]
+    hourly_copies = all
+    daily_copies = all
+    weekly_copies = all
+    monthly_copies = all
+    yearly_copies = all
+
+Then delete old copies with a lifecycle rule of the bucket or the storage account. An incremental copy of MySQL needs
+its full copy, so keep the full ones for longer.
+
 Local Retention Policy
 ~~~~~~~~~~~~~~~~~~~~~~
 
@@ -472,6 +518,10 @@ These limits keep one hourly and one daily copy, and no older ones:
     weekly_copies = 0
     monthly_copies = 0
     yearly_copies = 0
+
+If the destination isn't S3, this version counts the local copies of two directories together when one name begins with
+the other, such as ``/srv/a`` and ``/srv/a_b``. Then it can delete every local copy of ``/srv/a``. The copies on the
+destination aren't affected.
 
 Running Intervals
 ~~~~~~~~~~~~~~~~~
@@ -521,8 +571,8 @@ A job that fails prints the reason. But a mail doesn't always mean a failure. A 
 * ``Can't connect to MySQL server on 127.0.0.1``, twice, when it backs up MySQL or Percona Server without Galera. This
   version prints that although it did connect. If the server really doesn't answer, the job exits with 1.
 
-And no mail doesn't mean success: cron may not run at all. Check now and then that ``twindb-backup ls`` has new copies,
-or use metrics.
+And no mail doesn't mean success: cron may not run at all. Check now and then that ``twindb-backup ls`` has new copies.
+Metrics help with that too.
 
 Metrics
 -------
@@ -534,9 +584,12 @@ The tool can send four metrics. Each is the time in seconds that a backup or a r
 * ``twindb.mysql.backup_time``
 * ``twindb.mysql.restore_time``
 
-A backup that fails sends nothing. So let your monitoring alert when ``backup_time`` hasn't arrived for longer than the
-time between two backups. Don't rely on ``twindb.mysql.restore_time`` in the same way: this version also sends it after
-some restores that failed, as :ref:`restore-mysql` describes.
+Each metric is about one step of a job. The tool sends ``twindb.files.backup_time`` when the files are copied, and
+``twindb.mysql.backup_time`` when MySQL is copied. The job can still fail after that, for example when it copies the
+binary logs. So a metric that arrives doesn't mean that the job succeeded. If one doesn't arrive for longer than the
+time between two backups, something is wrong. To notice every failure, also check the exit code of the job or read the
+mail from cron. Don't rely on ``twindb.mysql.restore_time`` either: this version also sends it after some restores that
+failed, as :ref:`restore-mysql` describes.
 
 The ``[export]`` section says where to send them.
 
