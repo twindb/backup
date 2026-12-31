@@ -6,8 +6,16 @@ Restore from a backup
 
 This page starts with the common case: files are gone, and you need them back. MySQL comes after that.
 
-The examples restore the machine ``db1`` from the S3 bucket ``example-backups``. Run the commands as root. The tool
-reads ``/etc/twindb/twindb-backup.cfg``, as it does for a backup.
+The examples restore the machine ``db1`` from the S3 bucket ``example-backups``. The tool reads
+``/etc/twindb/twindb-backup.cfg``, as it does for a backup. Run the commands as root, in one terminal, and start with
+this:
+
+.. code-block:: console
+
+    umask 077
+
+A copy has files that other users of the machine must not read. With this ``umask``, what you download and restore is
+closed to them until you move it to its place. The restored files keep the mode that they had in the backup.
 
 Restore a copy now and then, before you need one. It is the only proof that your backups work, and that you still have
 the secret key.
@@ -56,10 +64,14 @@ them, move away what is left of the old ones, and move the restored ones in:
 .. code-block:: console
 
     ls -l /srv/restored/srv/example/data
-    mv /srv/example/data /srv/example/data.old
-    mv /srv/restored/srv/example/data /srv/example/data
+    mv -T /srv/example/data /srv/example/data.old
+    mv -T /srv/restored/srv/example/data /srv/example/data
 
-Delete ``/srv/restored`` and ``/srv/example/data.old`` when you are sure that you don't need them.
+``-T`` makes ``mv`` fail if the old files are still in their place. If ``/srv/example/data`` is a mount point, move what
+is in it, not the directory itself.
+
+If you have to make a directory for them first, open it with ``chmod`` for the users who need it: the ``umask`` closes
+it. Delete ``/srv/restored`` and ``/srv/example/data.old`` when you are sure that you don't need them.
 
 .. _restore-encrypted:
 
@@ -225,7 +237,7 @@ Download the copy first. From an SSH server, for example:
 
 .. code-block:: console
 
-    scp root@backup.example.com:/srv/backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz /srv/
+    scp twindb@backup.example.com:/srv/backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz /srv/
 
 On Azure, a copy is one blob. **On Google Cloud Storage, a copy is one or more objects.** Their names are the one that
 ``ls`` prints, and then ``/part-0000000000000000``, ``/part-0000000000000001`` and so on. Download all of them in an
@@ -278,6 +290,8 @@ server runs there. The section can be as short as this:
     twindb-backup ls --type mysql
     twindb-backup status
 
+Don't show the output of ``status`` to others: it can have :ref:`passwords from my.cnf <status-passwords>`.
+
 **2. Restore it in an empty directory.** For an incremental copy, the tool also takes a full one. It prepares the data.
 Keep the output in a file:
 
@@ -309,21 +323,47 @@ program that it ran has failed. The data directory isn't complete then. Two kind
 
 :ref:`restore-mysql-by-hand` helps with both. For other errors, ``/root/restore.log`` has the reason.
 
-**4. Put the data directory in place.** Stop the server, keep its old data directory, and copy the new one in. The
-restore also wrote the server's ``my.cnf`` files, in ``_config``. They don't belong in the data directory:
+**4. Put the data directory in place.** Here the service is ``mysql``, and its data directory is ``/var/lib/mysql``. On
+some systems the service is ``mysqld`` or ``mariadb``. Take the names of your server in all commands of this step.
+
+The restore also wrote the server's ``my.cnf`` files, in ``_config``. They don't belong in the data directory, so move
+them away. Compare them with the configuration of the server if you restore on another machine:
 
 .. code-block:: console
 
-    systemctl stop mysql
     mv /srv/mysql-restored/_config /srv/mysql-config
-    mv /var/lib/mysql /var/lib/mysql.old
-    mkdir -m 750 /var/lib/mysql
-    cp -R /srv/mysql-restored/* /var/lib/mysql/
-    chown -R mysql:mysql /var/lib/mysql
-    systemctl start mysql
 
-Compare ``/srv/mysql-config`` with the configuration of the server if you restore on another machine. The service has
-another name on some systems, such as ``mysqld`` or ``mariadb``.
+Then find out if the data directory is a mount point:
+
+.. code-block:: console
+
+    mountpoint /var/lib/mysql
+
+**If it isn't one,** stop the server, keep its old data directory, and copy the new one in. The ``&&`` matter: when a
+command fails, the next ones don't run:
+
+.. code-block:: console
+
+    systemctl stop mysql &&
+        mv -T /var/lib/mysql /var/lib/mysql.old &&
+        mkdir -m 750 /var/lib/mysql &&
+        cp -R /srv/mysql-restored/* /var/lib/mysql/ &&
+        chown -R mysql:mysql /var/lib/mysql &&
+        systemctl start mysql
+
+**If it is one,** you can't move the directory itself. Move what is in it to a directory that has enough space:
+
+.. code-block:: console
+
+    systemctl stop mysql &&
+        mkdir /srv/mysql.old &&
+        find /var/lib/mysql -mindepth 1 -maxdepth 1 ! -name lost+found -exec mv -t /srv/mysql.old {} + &&
+        cp -R /srv/mysql-restored/* /var/lib/mysql/ &&
+        chown -R mysql:mysql /var/lib/mysql &&
+        systemctl start mysql
+
+If a command fails, the old data is still where it was, or in ``mysql.old``. Find the reason before you go on. Delete
+``mysql.old`` and ``/srv/mysql-restored`` when the server works and you are sure that its data is right.
 
 An encrypted copy, one in Glacier, and a restore on another machine need the same steps as for files.
 
@@ -333,11 +373,22 @@ Go forward with the binary logs
 -------------------------------
 
 The copy has the data from the moment of the backup. The binary logs have what changed after it. The tool copies them,
-but doesn't apply them. Download them, and unpack them:
+but doesn't apply them. Download them:
 
 .. code-block:: console
 
     aws s3 cp --recursive s3://example-backups/db1/binlog/ /srv/binlog/
+
+If their names end with ``.gpg``, decrypt them. This needs the secret key, as :ref:`restore-encrypted` describes:
+
+.. code-block:: console
+
+    gpg --decrypt-files /srv/binlog/*.gpg
+
+Unpack them. If the names have ``.bz``, use ``bunzip2`` and ``*.bz``:
+
+.. code-block:: console
+
     gunzip /srv/binlog/*.gz
 
 ``xtrabackup_binlog_info`` in the restored directory says where to start:
@@ -463,3 +514,9 @@ See what is there
 
 For each MySQL copy it has the ``type``, ``full`` or ``incremental``, the ``parent`` of an incremental one, and when the
 backup started and finished, in seconds since 1970. There is no status of files: use ``ls --type files``.
+
+.. _status-passwords:
+
+**The status of MySQL can have passwords.** It has the content of the server's ``my.cnf`` files, only encoded with
+base64. Don't paste it in a public place, for example in a bug report. The same is true for the output of any command
+with ``--debug``.
