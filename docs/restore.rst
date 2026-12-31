@@ -278,8 +278,8 @@ server runs there. The section can be as short as this:
     twindb-backup ls --type mysql
     twindb-backup status
 
-**2. Restore it in an empty directory.** The tool takes the full copy that belongs to an incremental one by itself, and
-prepares the data. Keep the output in a file:
+**2. Restore it in an empty directory.** For an incremental copy, the tool also takes a full one. It prepares the data.
+Keep the output in a file:
 
 .. code-block:: console
 
@@ -298,10 +298,14 @@ prepares the data. Keep the output in a file:
 * ``grep ERROR`` prints nothing.
 
 The exit code alone isn't enough: in this version the tool also exits with 0, and says ``Successfully restored``, when a
-program that it ran has failed. The data directory isn't complete then. It always fails like that if:
+program that it ran has failed. The data directory isn't complete then. Two kinds of copies fail like that:
 
-* the incremental copy isn't based on the newest full copy, for example one of yesterday's hourly copies;
-* the copy is an incremental one of MariaDB.
+* incremental copies of MariaDB;
+* an incremental copy that the tool puts on the wrong full copy. It doesn't look at the ``parent`` that ``status``
+  prints. It takes the newest full copy of the same interval, or if there is none, of the next longer interval that has
+  one. With a full copy every day, that is right for the hourly copies since the last daily one, also when there is a
+  newer weekly one. It is wrong for yesterday's hourly copies. ``twindb-backup --debug restore mysql`` prints which one
+  it takes, after ``Full parent copy is``.
 
 :ref:`restore-mysql-by-hand` helps with both. For other errors, ``/root/restore.log`` has the reason.
 

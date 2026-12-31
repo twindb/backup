@@ -488,9 +488,10 @@ week:
 
     find /srv/backups/*/daily/files -type f -mtime +7 -delete
 
-**With Azure and Google Cloud Storage, set every limit in** ``[retention]`` **to** ``all``. With a number, the tool
-tries to delete the old copies when there are more. That fails, and with it every run from then on: always on Google
-Cloud Storage, and on Azure if ``remote_path`` is set.
+**With Azure and Google Cloud Storage, set every limit in** ``[retention]`` **to** ``all``. With a number, a run tries
+to delete the old copies of its interval when there are more. On Google Cloud Storage that fails, and on Azure if
+``remote_path`` is set, and the run fails with it. So with ``daily_copies = 7``, each daily run fails from the eighth
+on. The hourly runs may still succeed, so don't take them as a sign that the daily ones work.
 
 .. code-block:: ini
 
