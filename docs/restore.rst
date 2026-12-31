@@ -1,0 +1,416 @@
+.. _restore:
+
+=====================
+Restore from a backup
+=====================
+
+This page starts with the common case: files are gone, and you need them back. MySQL comes after that.
+
+The examples restore the machine ``db1`` from the S3 bucket ``example-backups``. Run the commands as root. The tool
+reads ``/etc/twindb/twindb-backup.cfg``, as it does for a backup.
+
+Restore a copy now and then, before you need one. It is the only proof that your backups work, and that you still have
+the secret key.
+
+.. _restore-files:
+
+I need my files back
+~~~~~~~~~~~~~~~~~~~~
+
+**1. Find the copy.** List the copies of files:
+
+.. code-block:: console
+
+    twindb-backup ls --type files
+
+The tool prints the local copies first, if it keeps any, and then the ones on the destination. They look like this:
+
+.. code-block:: text
+
+    s3://example-backups/db1/daily/files/_srv_example-2026-12-30_00_00_02.tar.gz
+    s3://example-backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz
+    s3://example-backups/db1/weekly/files/_srv_example-2026-12-27_00_00_02.tar.gz
+
+The name says which machine the copy is from, its interval, the directory, with ``_`` for each ``/``, and when the
+backup started, in the machine's time.
+
+**2. Restore it in an empty directory.** The tool makes the directory if it isn't there, and refuses one that has
+something in it. Choose a file system with enough space for the whole copy: the tool can't restore a part of it.
+
+.. code-block:: console
+
+    twindb-backup restore file \
+        s3://example-backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz \
+        --dst /srv/restored
+    echo $?
+
+**3. Check the exit code**, which ``echo $?`` prints. ``0`` means that the whole copy is there. With another code, the
+last line of the restore has the reason, and the directory may have only some of the files. Don't use them. Delete the
+directory before you try again.
+
+**4. Move the files to their place.** Each file has its whole path under the directory: ``/srv/example/data`` is in
+``/srv/restored/srv/example/data``. Files have the owner, the mode and the time that they had in the backup. Look at
+them, move away what is left of the old ones, and move the restored ones in:
+
+.. code-block:: console
+
+    ls -l /srv/restored/srv/example/data
+    mv /srv/example/data /srv/example/data.old
+    mv /srv/restored/srv/example/data /srv/example/data
+
+Delete ``/srv/restored`` and ``/srv/example/data.old`` when you are sure that you don't need them.
+
+.. _restore-encrypted:
+
+The copy is encrypted
+~~~~~~~~~~~~~~~~~~~~~
+
+The name of an encrypted copy ends with ``.gpg``. To restore it you need:
+
+* ``gpg`` and ``gpg-agent``. On Ubuntu each is a package of its own, and ``gpg`` installs both;
+* the ``[gpg]`` section in the configuration, as for the backup, and in its ``keyring`` the public key that the copy is
+  encrypted to;
+* the secret key.
+
+The secret key shouldn't be on the machine, so bring it there for the restore only, in a directory of its own. Here it
+is in the file ``secret.asc``:
+
+.. code-block:: console
+
+    export GNUPGHOME=/root/restore-gnupg
+    mkdir -m 700 /root/restore-gnupg
+    gpg --import secret.asc
+
+If the key has a passphrase, this lets ``gpg`` ask for it in your terminal:
+
+.. code-block:: console
+
+    export GPG_TTY=$(tty)
+
+Then restore the copy in the same terminal, as above:
+
+.. code-block:: console
+
+    twindb-backup restore file \
+        s3://example-backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz.gpg \
+        --dst /srv/restored
+    echo $?
+
+If a key isn't there, the last line of the restore says which one: it has the ID of the key that the copy is encrypted
+to. Afterwards, take the secret key away from the machine:
+
+.. code-block:: console
+
+    gpgconf --kill gpg-agent
+    rm -r /root/restore-gnupg
+    unset GNUPGHOME
+
+With the ``[gpg]`` section, the tool decrypts every copy. So for a copy from before you turned the encryption on, whose
+name doesn't end with ``.gpg``, use a configuration without that section: make a copy of the file without it, and name
+it with ``--config``.
+
+.. _restore-glacier:
+
+The copy is in Glacier
+~~~~~~~~~~~~~~~~~~~~~~
+
+S3 can't read an object in the storage classes Glacier Flexible Retrieval and Deep Archive until you request it. The
+restore of such a copy fails, and its last line ends like this:
+
+.. code-block:: text
+
+    s3://example-backups/db1/monthly/files/_srv_example-2026-12-01_00_00_02.tar.gz is archived. Request a Glacier restore, wait for completion and retry.
+
+The tool doesn't request it. Do it in the S3 console, or with the AWS CLI and an access key that has the permission
+``s3:RestoreObject``. This asks S3 to make the object readable for seven days:
+
+.. code-block:: console
+
+    aws s3api restore-object --bucket example-backups \
+        --key db1/monthly/files/_srv_example-2026-12-01_00_00_02.tar.gz \
+        --restore-request '{"Days": 7, "GlacierJobParameters": {"Tier": "Standard"}}'
+
+S3 needs hours for that, for Deep Archive up to 12 with the tier ``Standard`` and up to 48 with the cheaper ``Bulk``.
+`AWS describes the tiers
+<https://docs.aws.amazon.com/AmazonS3/latest/userguide/restoring-objects-retrieval-options.html>`_. Ask how far it is:
+
+.. code-block:: console
+
+    aws s3api head-object --bucket example-backups \
+        --key db1/monthly/files/_srv_example-2026-12-01_00_00_02.tar.gz \
+        --query Restore --output text
+
+When the answer has ``ongoing-request="false"``, run the same ``twindb-backup restore`` again, before the seven days are
+over. An incremental MySQL copy needs its full copy too, so request both.
+
+.. _restore-elsewhere:
+
+On another machine
+~~~~~~~~~~~~~~~~~~
+
+The machine is gone, or you want to try a restore somewhere else. :ref:`Install the tool <installation>` on the other
+machine.
+
+.. warning::
+
+    The package also installs the cron jobs. If the new machine has the same name as the old one, its backups count
+    together with the old ones, and the retention deletes the oldest. Until you have your files, move
+    ``/etc/cron.d/twindb-backup`` away.
+
+A restore needs only the destination and its settings, and ``[gpg]`` if the copy is encrypted. Write them to a file of
+their own, ``/etc/twindb/restore.cfg``, which only root can read:
+
+.. code-block:: ini
+
+    [destination]
+    backup_destination = s3
+
+    [s3]
+    AWS_ACCESS_KEY_ID = XXXXX
+    AWS_SECRET_ACCESS_KEY = YYYYY
+    AWS_DEFAULT_REGION = us-east-1
+    BUCKET = example-backups
+
+    [gpg]
+    keyring = /root/.gnupg/pubring.kbx
+    recipient = backup@example.com
+
+For an encrypted copy, import the keys. The file with the secret key also has the public one, so this is enough here,
+where ``keyring`` is in the same directory:
+
+.. code-block:: console
+
+    gpg --import secret.asc
+
+The tool lists the copies of every machine that stores them in the bucket. Find the one that you need, and go on from
+step 2 above:
+
+.. code-block:: console
+
+    twindb-backup --config /etc/twindb/restore.cfg ls --type files
+    twindb-backup --config /etc/twindb/restore.cfg restore file \
+        s3://example-backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz.gpg \
+        --dst /srv/restored
+    echo $?
+
+.. _restore-by-hand:
+
+Without the tool
+~~~~~~~~~~~~~~~~
+
+A copy of files is a compressed ``tar`` archive, and an encrypted one is encrypted with ``gpg``. So you can restore it
+with these programs alone. **In this version you have to do that for**:
+
+* copies on Azure, Google Cloud Storage or an SSH server. ``twindb-backup ls`` lists them, but a restore from there
+  fails;
+* copies of files that ``bzip2`` or ``lbzip2`` compressed. Their names end with ``.tar.bz`` or ``.tar.bz.gpg``.
+
+If the machine still has the copy in ``keep_local_path``, take it from there: the tool restores that one, unless
+``bzip2`` or ``lbzip2`` compressed it.
+
+Download the copy first. With SSH, for example:
+
+.. code-block:: console
+
+    scp root@backup.example.com:/srv/backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz /srv/
+
+Extract it in an empty directory. Take the line for the name of your copy:
+
+.. code-block:: console
+
+    mkdir /srv/restored
+    # .tar.gz
+    tar -xzf /srv/_srv_example-2026-12-31_00_00_02.tar.gz -C /srv/restored
+    # .tar.bz
+    tar -xjf /srv/_srv_example-2026-12-31_00_00_02.tar.bz -C /srv/restored
+    # .tar.gz.gpg
+    gpg --decrypt /srv/_srv_example-2026-12-31_00_00_02.tar.gz.gpg | tar -xz -C /srv/restored
+    # .tar.bz.gpg
+    gpg --decrypt /srv/_srv_example-2026-12-31_00_00_02.tar.bz.gpg | tar -xj -C /srv/restored
+
+If ``gpg`` or ``tar`` prints an error, the files aren't complete. Otherwise go on from step 4 above.
+
+.. _restore-mysql:
+
+Restore MySQL
+~~~~~~~~~~~~~
+
+The restore makes a data directory that a MySQL server can start with. It doesn't touch the server that runs. The
+machine needs the XtraBackup programs, as for a backup, and the configuration needs a ``[mysql]`` section, also if no
+server runs there. The section can be as short as this:
+
+.. code-block:: ini
+
+    [mysql]
+    full_backup = daily
+
+**1. Find the copy.** ``ls`` lists the copies, and ``status`` says for each one whether it is full or incremental:
+
+.. code-block:: console
+
+    twindb-backup ls --type mysql
+    twindb-backup status
+
+**2. Restore it in an empty directory.** The tool takes the full copy that belongs to an incremental one by itself, and
+prepares the data. Keep the output in a file:
+
+.. code-block:: console
+
+    twindb-backup restore mysql \
+        s3://example-backups/db1/hourly/mysql/mysql-2026-12-31_10_00_02.xbstream.gz \
+        --dst /srv/mysql-restored > /root/restore.log 2>&1
+    echo $?
+    grep "exited with code" /root/restore.log
+
+**3. Check the exit code and the output.** The restore is good if ``echo $?`` prints ``0`` **and** ``grep`` prints
+nothing. The exit code alone isn't enough: in this version the tool also exits with 0, and says ``Successfully
+restored``, when a program that it ran has failed. The data directory isn't complete then.
+
+It fails like that in two cases. :ref:`restore-mysql-by-hand` helps with both:
+
+* the incremental copy isn't based on the newest full copy, for example one of yesterday's hourly copies;
+* the copy is an incremental one of MariaDB.
+
+**4. Put the data directory in place.** Stop the server, keep its old data directory, and copy the new one in. The
+restore also wrote the server's ``my.cnf`` files, in ``_config``. They don't belong in the data directory:
+
+.. code-block:: console
+
+    systemctl stop mysql
+    mv /srv/mysql-restored/_config /srv/mysql-config
+    mv /var/lib/mysql /var/lib/mysql.old
+    mkdir -m 750 /var/lib/mysql
+    cp -R /srv/mysql-restored/* /var/lib/mysql/
+    chown -R mysql:mysql /var/lib/mysql
+    systemctl start mysql
+
+Compare ``/srv/mysql-config`` with the configuration of the server if you restore on another machine. The service has
+another name on some systems, such as ``mysqld`` or ``mariadb``.
+
+An encrypted copy, one in Glacier, and a restore on another machine need the same steps as for files.
+
+.. _restore-binlogs:
+
+Go forward with the binary logs
+-------------------------------
+
+The copy has the data from the moment of the backup. The binary logs have what changed after it. The tool copies them,
+but doesn't apply them. Download them, and unpack them:
+
+.. code-block:: console
+
+    aws s3 cp --recursive s3://example-backups/db1/binlog/ /srv/binlog/
+    gunzip /srv/binlog/*.gz
+
+``xtrabackup_binlog_info`` in the restored directory says where to start:
+
+.. code-block:: console
+
+    cat /srv/mysql-restored/xtrabackup_binlog_info
+
+.. code-block:: text
+
+    binlog.000008	157
+
+Apply that file from that position, and every later one, in one command. The server has to run with the restored data:
+
+.. code-block:: console
+
+    cd /srv/binlog
+    mysqlbinlog --start-position=157 binlog.000008 binlog.000009 binlog.000010 | mysql
+
+To stop before a mistake, such as a ``DROP TABLE``, add ``--stop-datetime="2026-12-31 10:42:00"``.
+
+.. _restore-mysql-by-hand:
+
+MySQL by hand
+-------------
+
+The tool can't restore the two kinds of copies in step 3, nor any copy on Azure, Google Cloud Storage or an SSH server.
+The programs of XtraBackup can. Download the copy, and unpack it in an empty directory. Take the line for the name of
+your copy:
+
+.. code-block:: console
+
+    mkdir /srv/full
+    # .xbstream.gz
+    gunzip -c /srv/mysql-2026-12-30_00_00_02.xbstream.gz | xbstream -x -C /srv/full
+    # .xbstream.gz.gpg
+    gpg --decrypt /srv/mysql-2026-12-30_00_00_02.xbstream.gz.gpg | gunzip | xbstream -x -C /srv/full
+
+For a name with ``.bz``, use ``bunzip2`` in place of ``gunzip``. **A full copy** then needs only this:
+
+.. code-block:: console
+
+    xtrabackup --prepare --target-dir=/srv/full
+
+**An incremental copy** is based on one full copy, which ``twindb-backup status`` calls its ``parent``. Unpack that full
+copy as above, but don't prepare it yet. Unpack the incremental one in a directory of its own. Then apply it to the full
+one:
+
+.. code-block:: console
+
+    mkdir /srv/incremental
+    gunzip -c /srv/mysql-2026-12-30_10_00_02.xbstream.gz | xbstream -x -C /srv/incremental
+    xtrabackup --prepare --apply-log-only --target-dir=/srv/full
+    xtrabackup --prepare --target-dir=/srv/full --incremental-dir=/srv/incremental
+
+**With MariaDB**, unpack the copies with ``mbstream`` in place of ``xbstream``, and prepare them with ``mariabackup``.
+It has no ``--apply-log-only``:
+
+.. code-block:: console
+
+    mariabackup --prepare --target-dir=/srv/full
+    mariabackup --prepare --target-dir=/srv/full --incremental-dir=/srv/incremental
+
+Each of these programs has to end with ``completed OK!``. Then ``/srv/full`` is the data directory. Go on from step 4
+above with it. It has no ``_config``.
+
+.. _verify:
+
+Verify a MySQL backup
+~~~~~~~~~~~~~~~~~~~~~
+
+``verify mysql`` restores a copy in a temporary directory, deletes it, and prints how long that took:
+
+.. code-block:: console
+
+    twindb-backup verify mysql latest > /root/verify.log 2>&1
+    tail -n 5 /root/verify.log
+    grep "exited with code" /root/verify.log
+
+.. code-block:: text
+
+    {
+        "backup_copy": "db1/daily/mysql/mysql-2026-12-31_00_00_02.xbstream.gz",
+        "restore_time": 5.9,
+        "success": true
+    }
+
+The copy is good if ``success`` is ``true`` **and** ``grep`` prints nothing. The exit code says nothing: it is 0 also
+when ``success`` is ``false``. And in this version ``success`` is ``true`` also when a program that the tool ran has
+failed.
+
+It works only on the machine that the copy is from. Elsewhere, ``success`` is ``false``: do a restore there instead.
+There is no such command for files. Restore a copy of them to check it.
+
+See what is there
+~~~~~~~~~~~~~~~~~
+
+``ls`` lists all copies, or those of one type: ``files``, ``mysql`` or ``binlog``.
+
+.. code-block:: console
+
+    twindb-backup ls
+    twindb-backup ls --type binlog
+
+``status`` has more about the MySQL copies and the binary logs of one machine, as JSON:
+
+.. code-block:: console
+
+    twindb-backup status
+    twindb-backup status --hostname db1
+    twindb-backup status --type binlog
+
+For each MySQL copy it has the ``type``, ``full`` or ``incremental``, the ``parent`` of an incremental one, and when the
+backup started and finished, in seconds since 1970. There is no status of files: use ``ls --type files``.
