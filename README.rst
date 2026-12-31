@@ -32,7 +32,8 @@ What it does with the copies:
 
 - Compresses them with gzip, pigz, bzip2 or lbzip2
 - Encrypts them with GPG before they leave the machine, so they are encrypted in transit and at rest. The machine needs
-  only the public key
+  only the public key. The status files aren't encrypted: for MySQL they have the content of the server's ``my.cnf``
+  files
 - On S3, keeps as many hourly, daily, weekly, monthly and yearly copies as you choose, and deletes older ones. On the
   other destinations you have to delete some or all of the old copies in this version
 - Keeps a local copy too, with its own limits, if you want one

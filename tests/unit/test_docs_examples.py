@@ -219,6 +219,9 @@ def check_command(command, run):
     words = shlex.shlex(command, posix=True, punctuation_chars=True)
     words.whitespace_split = True
     program, *args = itertools.takewhile(lambda word: not set(word) <= set("();<>|&"), words)
+    if program == "flock":
+        option, _, program, *args = args
+        assert option == "-n", "without -n, flock waits for the lock too"
     assert program == "twindb-backup"
     result = run(args)
     assert result.exit_code == 0, result.output

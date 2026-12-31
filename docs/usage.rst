@@ -305,17 +305,27 @@ your own, use `Encryption`_.
 SSH
 ~~~
 
-The ``[ssh]`` section has the server and the directory there that stores the copies. The tool logs in with a key, never
-with a password. Make one with ssh-keygen_, without a passphrase, and add the public key to ``~/.ssh/authorized_keys``
-of ``ssh_user`` on the server. Use an Ed25519, ECDSA or RSA key. DSA keys don't work. The server must support SHA-2
-signatures and key exchange, as OpenSSH 7.2 and newer do.
+The ``[ssh]`` section has the server and the directory there that stores the copies.
+
+Make a user on the server for the backups, and not more: the tool doesn't need root there. The user has to own the
+directory, and nobody else should be able to read it, because a backup has files such as ``/etc/shadow``. On the server,
+as root:
+
+.. code-block:: console
+
+    useradd --create-home twindb
+    install -d -m 700 -o twindb -g twindb /srv/backups
+
+The tool logs in with a key, never with a password. Make one with ssh-keygen_ on the machine to back up, without a
+passphrase, and add the public key to ``/home/twindb/.ssh/authorized_keys`` on the server. Use an Ed25519, ECDSA or RSA
+key. DSA keys don't work. The server must support SHA-2 signatures and key exchange, as OpenSSH 7.2 and newer do.
 
 .. code-block:: ini
 
     [ssh]
     backup_host = backup.example.com
     backup_dir = /srv/backups
-    ssh_user = root
+    ssh_user = twindb
     ssh_key = /root/.ssh/id_ed25519
     port = 22
 
@@ -323,12 +333,6 @@ signatures and key exchange, as OpenSSH 7.2 and newer do.
 
     The tool accepts any host key. It doesn't notice that another machine answers in place of your server, and sends it
     the backup. Use SSH only in a network that you trust, or encrypt the copies as `Encryption`_ describes.
-
-Other users of the server may be able to read the copies. Close the directory to them there:
-
-.. code-block:: console
-
-    chmod 700 /srv/backups
 
 MySQL
 ~~~~~
@@ -390,15 +394,19 @@ incremental backup. This ``/etc/cron.d/twindb-backup`` copies them every five mi
 .. code-block:: text
 
     PATH=/usr/local/bin:/usr/bin:/bin
-    */5 * * * * root twindb-backup backup --binlogs-only hourly
+    */5 * * * * root flock -n /run/twindb-binlogs.lock twindb-backup backup --binlogs-only hourly
     @hourly  root twindb-backup backup hourly
     @daily   root twindb-backup backup daily
     @weekly  root twindb-backup backup weekly
     @monthly root twindb-backup backup monthly
     @yearly  root twindb-backup backup yearly
 
-Its ``PATH`` line lets cron find the tool where :ref:`installation` puts it. Only one job runs at a time. Another one
-waits until it is done. ``run_hourly = no`` in ``[intervals]`` also stops the job with ``--binlogs-only hourly``.
+Its ``PATH`` line lets cron find the tool where :ref:`installation` puts it.
+
+Only one job of the tool runs at a time. Another one waits until it is done. During a long backup, a new job every five
+minutes would add up to many that wait, and each needs memory. ``flock -n`` prevents that: while one of these jobs waits
+or runs, the next one doesn't start. Its lock file must not be the one of the tool, ``/run/twindb-backup.lock``.
+``run_hourly = no`` in ``[intervals]`` also stops the job with ``--binlogs-only hourly``.
 
 cron ignores the whole file if it doesn't understand one line of it, and then no backup runs. After you edit the file,
 check the system log for an error of cron.
@@ -415,6 +423,12 @@ The tool encrypts the copies with GPG_ if the configuration has a ``[gpg]`` sect
 it anywhere, so the copy is encrypted on its way, on the destination and in ``keep_local_path``. Its name ends with
 ``.gpg``.
 
+**The status of the MySQL backups isn't encrypted.** The tool stores it in the file ``status``, next to the copies of
+each machine, on the destination and in ``keep_local_path``. It has the content of ``/etc/my.cnf``,
+``/etc/mysql/my.cnf`` and the files that they include, only encoded with base64. So whoever can read the destination can
+read the passwords in these files. Keep passwords out of these files. The file that ``mysql_defaults_file`` names isn't
+in the status, unless one of them includes it.
+
 It takes a pair of keys. The public key encrypts, and is all that a machine needs to make backups. The secret key
 decrypts. **Without the secret key, nobody can restore the backups.** Keep it in a safe place that isn't on the machine.
 
@@ -423,8 +437,8 @@ Make the keys on a machine that you trust:
 .. code-block:: console
 
     gpg --quick-generate-key backup@example.com default default never
-    gpg --armor --export backup@example.com > public.asc
-    gpg --armor --export-secret-keys backup@example.com > secret.asc
+    gpg --armor --output public.asc --export backup@example.com
+    gpg --armor --output secret.asc --export-secret-keys backup@example.com
 
 On the machine to back up, install ``gpg``, and import the public key as root:
 
@@ -488,6 +502,10 @@ week:
 
     find /srv/backups/*/daily/files -type f -mtime +7 -delete
 
+**Such a command looks only at the age. If the backups stop, it deletes the last good copies too.** The tool's own
+retention doesn't: it keeps the newest ones, however old they are. So check often that new copies arrive, and stop the
+deletion when they don't.
+
 **With Azure and Google Cloud Storage, set every limit in** ``[retention]`` **to** ``all``. With a number, a run tries
 to delete the old copies of its interval when there are more. On Google Cloud Storage that fails, and on Azure if
 ``remote_path`` is set, and the run fails with it. So with ``daily_copies = 7``, each daily run fails from the eighth
@@ -502,8 +520,9 @@ on. The hourly runs may still succeed, so don't take them as a sign that the dai
     monthly_copies = all
     yearly_copies = all
 
-Then delete old copies with a lifecycle rule of the bucket or the storage account. An incremental copy of MySQL needs
-its full copy, so keep the full ones for longer.
+Then delete old copies with a lifecycle rule of the bucket or the storage account. **It also looks only at the age, and
+deletes the last good copies if the backups stop.** Check that new ones arrive, as with SSH. An incremental copy of
+MySQL needs its full copy, so keep the full ones for longer.
 
 Local Retention Policy
 ~~~~~~~~~~~~~~~~~~~~~~

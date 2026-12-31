@@ -6,8 +6,9 @@ Commands
 
 Run the tool as root. ``twindb-backup --help`` lists the commands, and ``--help`` after a command lists its options.
 
-``backup``, ``ls``, ``restore`` and ``share`` exit with 0 if they succeed, with 1 if they fail, and with 2 if the
-command line is wrong. The code is 78 if the configuration file doesn't exist. ``verify`` is different: see below.
+``backup``, ``ls``, ``restore file`` and ``share`` exit with 0 if they succeed, and with 1 if they fail. **For**
+``restore mysql`` **and** ``verify mysql`` **the exit code 0 doesn't mean success:** see below what to check. Every
+command exits with 2 if the command line is wrong, and with 78 if the configuration file doesn't exist.
 
 Options of every command
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -18,7 +19,8 @@ These come before the command, as in ``twindb-backup --debug ls``.
     Read this configuration file. The default is ``/etc/twindb/twindb-backup.cfg``.
 
 ``--debug``
-    Print what the tool does, to find out why something fails.
+    Print what the tool does, to find out why something fails. The output can have :ref:`passwords from my.cnf
+    <status-passwords>`.
 
 ``--xtrabackup-binary PATH``
     Run this program instead of ``xtrabackup`` or ``mariabackup``. It overrides ``xtrabackup_binary`` in the ``[mysql]``
@@ -130,7 +132,8 @@ doesn't know the copy that you named, it verifies another one.
 ``status``
 ~~~~~~~~~~
 
-Print what the tool knows about the copies of a machine, as JSON.
+Print what the tool knows about the copies of a machine, as JSON. For MySQL, the output can have :ref:`passwords from
+my.cnf <status-passwords>`.
 
 .. code-block:: console
 
@@ -193,9 +196,11 @@ It takes two arguments, the source and the destination, each as ``host:port``. T
 the source is ``localhost:3306``.
 
 The tool logs in to both machines with ``ssh_user`` and ``ssh_key`` from ``[ssh]``, and to MySQL with
-``mysql_defaults_file`` from ``[mysql]``. Both machines need XtraBackup, ``sudo`` and ``ncat``, and the destination also
-``netstat``. MySQL has to be stopped on the destination, with an empty data directory. The command overwrites the
-configuration of MySQL there with that of the source, and starts it.
+``mysql_defaults_file`` from ``[mysql]``. Here ``ssh_user`` has to be root, because the command writes in ``/etc``. If
+your backups use another user, make a configuration of its own for ``clone``, and name it with ``--config``. Both
+machines need XtraBackup, ``sudo`` and ``ncat``, and the destination also ``netstat``. MySQL has to be stopped on the
+destination, with an empty data directory. The command overwrites the configuration of MySQL there with that of the
+source, and starts it.
 
 The replication user has to exist on the source. The command uses ``CHANGE MASTER TO``, which MySQL 8.4 doesn't have any
 more.
@@ -211,4 +216,6 @@ more.
     The user that the replica logs in with. The default is ``repl``.
 
 ``--replication-password PASSWORD``
-    Its password. The default is ``slavepass``. Set your own.
+    Its password. The default is ``slavepass``. Set your own. **Every user of the machine can see it in the list of
+    processes while the command runs**, and it stays in the history of your shell. Give the replication user a new
+    password afterwards, on the source and in the settings of the replica.
