@@ -14,8 +14,13 @@ this:
 
     umask 077
 
-A copy has files that other users of the machine must not read. With this ``umask``, what you download and restore is
-closed to them until you move it to its place. The restored files keep the mode that they had in the backup.
+A copy has files that other users of the machine must not read. With this ``umask``, the directories and files that you
+make are closed to them. The restored files keep the mode that they had in the backup, but nobody else can reach them
+until you move them to their place.
+
+**The** ``umask`` **changes nothing for a directory or a file that exists already.** So download and restore to names
+that don't exist yet, in a directory where only root can write. The examples use ``/srv``. ``/tmp`` isn't such a
+directory. If a command says that a directory exists, take another name.
 
 Restore a copy now and then, before you need one. It is the only proof that your backups work, and that you still have
 the secret key.
@@ -42,8 +47,9 @@ The tool prints the local copies first, if it keeps any, and then the ones on th
 The name says which machine the copy is from, its interval, the directory, with ``_`` for each ``/``, and when the
 backup started, in the machine's time.
 
-**2. Restore it in an empty directory.** The tool makes the directory if it isn't there, and refuses one that has
-something in it. Choose a file system with enough space for the whole copy: the tool can't restore a part of it.
+**2. Restore it in a new directory.** The tool makes it. Choose a file system with enough space for the whole copy: the
+tool can't restore a part of it. The tool refuses a directory that has something in it. It takes an empty one, but
+doesn't close it to other users.
 
 .. code-block:: console
 
@@ -59,16 +65,32 @@ isn't empty, what is in it was there before.
 
 **4. Move the files to their place.** Each file has its whole path under the directory: ``/srv/example/data`` is in
 ``/srv/restored/srv/example/data``. Files have the owner, the mode and the time that they had in the backup. Look at
-them, move away what is left of the old ones, and move the restored ones in:
+them:
 
 .. code-block:: console
 
     ls -l /srv/restored/srv/example/data
-    mv -T /srv/example/data /srv/example/data.old
-    mv -T /srv/restored/srv/example/data /srv/example/data
 
-``-T`` makes ``mv`` fail if the old files are still in their place. If ``/srv/example/data`` is a mount point, move what
-is in it, not the directory itself.
+If ``/srv/example/data`` is gone, move the restored one in:
+
+.. code-block:: console
+
+    test ! -e /srv/example/data &&
+        mv -T /srv/restored/srv/example/data /srv/example/data
+    echo $?
+
+If something of it is left, move that away first, to a name that nothing has yet:
+
+.. code-block:: console
+
+    test ! -e /srv/example/data.old &&
+        mv -T /srv/example/data /srv/example/data.old &&
+        mv -T /srv/restored/srv/example/data /srv/example/data
+    echo $?
+
+``0`` means that the restored files are in their place. The commands stop at the first one that fails. If the code is
+another one and there is no message, the name after ``test ! -e`` exists. If ``/srv/example/data`` is a mount point,
+move what is in it, not the directory itself, as in step 4 of :ref:`restore-mysql`.
 
 If you have to make a directory for them first, open it with ``chmod`` for the users who need it: the ``umask`` closes
 it. Delete ``/srv/restored`` and ``/srv/example/data.old`` when you are sure that you don't need them.
@@ -240,8 +262,8 @@ Download the copy first. From an SSH server, for example:
     scp twindb@backup.example.com:/srv/backups/db1/daily/files/_srv_example-2026-12-31_00_00_02.tar.gz /srv/
 
 On Azure, a copy is one blob. **On Google Cloud Storage, a copy is one or more objects.** Their names are the one that
-``ls`` prints, and then ``/part-0000000000000000``, ``/part-0000000000000001`` and so on. Download all of them in an
-empty directory, and join them in this order:
+``ls`` prints, and then ``/part-0000000000000000``, ``/part-0000000000000001`` and so on. Download all of them in a
+new directory, and join them in this order:
 
 .. code-block:: console
 
@@ -253,7 +275,7 @@ empty directory, and join them in this order:
 
 For an encrypted copy, bring the secret key first, and delete it afterwards, as :ref:`restore-encrypted` describes.
 
-Extract the copy in an empty directory. Take the line for its name:
+Extract the copy in a new directory. Take the line for its name:
 
 .. code-block:: console
 
@@ -292,7 +314,7 @@ server runs there. The section can be as short as this:
 
 Don't show the output of ``status`` to others: it can have :ref:`passwords from my.cnf <status-passwords>`.
 
-**2. Restore it in an empty directory.** For an incremental copy, the tool also takes a full one. It prepares the data.
+**2. Restore it in a new directory.** For an incremental copy, the tool also takes a full one. It prepares the data.
 Keep the output in a file:
 
 .. code-block:: console
@@ -331,7 +353,7 @@ them away. Compare them with the configuration of the server if you restore on a
 
 .. code-block:: console
 
-    mv /srv/mysql-restored/_config /srv/mysql-config
+    mv -T /srv/mysql-restored/_config /srv/mysql-config
 
 Then find out if the data directory is a mount point:
 
@@ -351,7 +373,8 @@ command fails, the next ones don't run:
         chown -R mysql:mysql /var/lib/mysql &&
         systemctl start mysql
 
-**If it is one,** you can't move the directory itself. Move what is in it to a directory that has enough space:
+**If it is one,** you can't move the directory itself. Move what is in it to a directory that has enough space.
+``lost+found`` belongs to the file system, so it stays as it is:
 
 .. code-block:: console
 
@@ -359,7 +382,8 @@ command fails, the next ones don't run:
         mkdir /srv/mysql.old &&
         find /var/lib/mysql -mindepth 1 -maxdepth 1 ! -name lost+found -exec mv -t /srv/mysql.old {} + &&
         cp -R /srv/mysql-restored/* /var/lib/mysql/ &&
-        chown -R mysql:mysql /var/lib/mysql &&
+        find /var/lib/mysql -mindepth 1 -maxdepth 1 ! -name lost+found -exec chown -R mysql:mysql {} + &&
+        chown mysql:mysql /var/lib/mysql &&
         systemctl start mysql
 
 If a command fails, the old data is still where it was, or in ``mysql.old``. Find the reason before you go on. Delete
@@ -416,7 +440,7 @@ MySQL by hand
 -------------
 
 The tool can't restore the two kinds of copies in step 3, nor any copy on Azure, Google Cloud Storage or an SSH server.
-The programs of XtraBackup can. Download the copy, as :ref:`restore-by-hand` describes, and unpack it in an empty
+The programs of XtraBackup can. Download the copy, as :ref:`restore-by-hand` describes, and unpack it in a new
 directory. Take the line for the name of your copy:
 
 .. code-block:: console

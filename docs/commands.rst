@@ -82,7 +82,8 @@ It takes one argument, the copy, as ``ls`` prints it. Without it, the command li
 If the copy is also in ``keep_local_path``, the tool restores it from there.
 
 ``--dst DIRECTORY``
-    Restore there. The directory has to be empty or absent. The default is the current one.
+    Restore there. The directory has to be new or empty. The default is the current one. An empty one keeps its mode, so
+    other users may be able to read what is restored.
 
 ``restore mysql``
 ~~~~~~~~~~~~~~~~~
@@ -99,7 +100,8 @@ succeeded: :ref:`restore-mysql` says what to check.
 It takes one argument, the copy, as ``ls`` prints it. Without it, the command lists the copies and exits with 1.
 
 ``--dst DIRECTORY``
-    Restore there. The directory has to be empty or absent. The default is the current one.
+    Restore there. The directory has to be new or empty. The default is the current one. An empty one keeps its mode, so
+    other users may be able to read what is restored.
 
 ``--cache DIRECTORY``
     Keep the full copy in this directory, and take it from there the next time. It is useful if you restore several
